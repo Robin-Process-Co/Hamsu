@@ -6,11 +6,13 @@ import type { Actor } from "../infra/identity";
 import { cancelPendingJobs, deferJob, finishJob, scheduleJob, type Job } from "../infra/jobs";
 import { enqueueEvent } from "../infra/outbox";
 import { partyStandingPort } from "../infra/party-standing-port";
+import { listedTestParties } from "../infra/party-test-standing-port";
+import { syntheticOnly } from "../infra/synthetic-only";
 import { confirmationRetrySeconds, resultConfirmationPort, type IssuedCode, type Verified } from "../infra/result-confirmation-port";
 import { addHours, releaseAllocation, RESERVATION_JOB, settleOutcome } from "./closure";
 import { reviewAtSuspension, reviewWindowAfterHold } from "./confirmation-review";
 import { postEstablishedDebts } from "./fee-debt";
-import { issueEstablishedInvoices } from "./invoice-issuance";
+import { issueEstablishedInvoices, readInvoiceIssuance } from "./invoice-issuance";
 import { bumpLock, dbClock, loadCompetition, lockCompetition, type Clock, type ClockFn, type Competition } from "./store";
 
 /**
@@ -143,10 +145,15 @@ function codeView(issued: Extract<IssuedCode, { kind: "code" }>) {
 /**
  * The TD-049 hold, read right now: which parties identity answers as clear, and for a held party
  * one of identity's reason names (a referred one when there is one). A party that cannot be read is in neither: the establishment waits.
+ *
+ * `test` is the answer for invoice issuance (D-362 item 4): where only test accounts may act, the
+ * parties identity reports as listed test accounts now; null elsewhere. Nobody is asked while
+ * issuance is disabled: then the set is empty, and it issues nothing if issuance is enabled meanwhile.
  */
-type Hold = { clear: Set<string>; held: Map<string, string> };
+type Hold = { clear: Set<string>; held: Map<string, string>; test: Set<string> | null };
 async function standingNow(partyIds: string[]): Promise<Hold> {
-  const hold: Hold = { clear: new Set(), held: new Map() };
+  const test = !syntheticOnly() ? null : (await readInvoiceIssuance()).enabled ? await listedTestParties(partyIds) : new Set<string>();
+  const hold: Hold = { clear: new Set(), held: new Map(), test };
   for (const partyId of new Set(partyIds)) {
     try {
       const answer = await partyStandingPort().standing(partyId);
@@ -233,7 +240,7 @@ async function establishOrWait(db: PoolClient, competition: Competition, row: Ro
       await cancelPendingJobs(db, RESERVATION_JOB, competition.opportunityId, { allocation_id: row.allocation_id });
       // Decision D-326: the invoices are issued here, at establishment, when issuance is enabled.
       // No disclosure without the fee records and no fee record without the disclosure (D-337): one refuses, all go back.
-      await issueEstablishedInvoices(db, row.allocation_id, clock);
+      await issueEstablishedInvoices(db, row.allocation_id, clock, hold.test);
       await postEstablishedDebts(db, { allocationId: row.allocation_id, establishedAt: clock.iso, sourceEventId: null }, clock);
       await enqueueEvent(db, {
         eventType: "allocation.established",

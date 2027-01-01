@@ -17,7 +17,7 @@ async function fresh(): Promise<void> {
   // The payment tables refuse TRUNCATE. Only the test database is emptied, by its superuser.
   await withTransaction(async (db) => {
     await db.query("SET LOCAL session_replication_role = replica");
-    await db.query("TRUNCATE payment_receipt_review, payment_receipt, payment_confirmation_withdrawal, payment_confirmation, outbox_message");
+    await db.query("TRUNCATE receipt_rejection_reason_text_version, payment_receipt_review, payment_receipt, payment_confirmation_withdrawal, payment_confirmation, outbox_message");
   });
 }
 const receipt = (extra: Partial<SubmitReceiptInput> = {}): SubmitReceiptInput => ({

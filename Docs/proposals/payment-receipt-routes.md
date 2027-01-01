@@ -36,6 +36,7 @@ Who asks is the session's account and the party identity reports for it at that 
 | 401 `UNAUTHORIZED` | No valid session |
 | 403 `CSRF_TOKEN_INVALID` | |
 | 403 `SYNTHETIC_ACCOUNT_REQUIRED` | Only listed test accounts may act here (D-362) and the payer's account is not one now. Asked after the ownership, so it discloses no invoice of another party. The list then says `upload.open` false with `not_available` |
+| 403 `SYNTHETIC_ACCOUNT_REQUIRED`, 503 `SYNTHETIC_STANDING_UNAVAILABLE` (Admin review and confirmation) | Where only listed test accounts may act (D-362): the party that sent the receipt, or the liable party of the invoice, is not a listed test account now, or identity cannot be read. Decided after the operator token was used, so a retry needs a new operator token |
 | 404 `NOT_FOUND` | Unknown invoice, invoice of another party, account that acts for no party; no difference |
 | 409 `INVOICE_NOT_OPEN` | The invoice is settled or voided |
 | 409 `RECEIPT_LIMIT_REACHED` | The invoice has 20 receipts |
@@ -53,6 +54,8 @@ The payer has no route that confirms, and none will be added here.
 D-300 item 4 says a rejection shows the payer one of the standard reasons. No decision lists them. This list is a **proposal** until the Owner confirms it; the texts belong to the clients.
 
 `unreadable`, `wrong_invoice`, `amount_mismatch`, `payment_not_found`, `duplicate`, `other`
+
+**Texts (built, not merged; D-363 item 5).** The pages carry the proposed text of each reason as the default. The Super Admin may enter another text per reason and language (fa, en) in the panel: contract-service keeps these as versions (`receipt_rejection_reason_text_version`, `V8`; the newest of a reason is in force, none is changed or removed) and stores overrides only, so no wording is in the service. Routes, internal network only, Super Admin by the realm role of the verified operator token, no key and no grant: `GET /internal/finance/payments/rejection-reason-texts` and `PUT /internal/finance/payments/rejection-reason-texts/{code}` `{ fa, en, expectedVersionNo }`. A rejected receipt in the payer's list carries `rejectionReasonText` `{ fa, en }` or null; for null, or a null language, the page shows its own text. The texts are plain text, with the same refused characters as the fee account text. Editing a text does not confirm the list of reasons itself, which stays proposed.
 
 ## 4. Admin commands (internal network only, no Kong route)
 
@@ -79,11 +82,21 @@ Base: `/internal/finance/payments`. Caller: the Admin backend with both tokens o
 
 **Audit.** Each authorized command writes one structured log line (command, permission, operator, session, client, correlation id; never a token). Every review step and every confirmation is an append-only row with its operator and the Admin client it came through. An Admin-side audit record of reads does not exist yet.
 
+### Comparison of one invoice with its payment record (step 15)
+
+`GET /internal/finance/payments/invoices/{invoiceId}/payment-state`, audience `hamsu-contract-finance-read`, permission `invoice:view`. Built, not configured on any host; CI only.
+
+It is the operator's read of one invoice: `invoice` carries the number (D-180), status, amount, currency, the test mark and the payment deadline as the owner states them at that moment. It also reads the confirmations of that invoice here, and answers `confirmationInForce` and `state`: `consistent` (a confirmation is in force and the owner states the invoice as settled, or neither), `confirmation_not_applied`, `withdrawal_not_applied`, `settled_without_confirmation`, `settled_unverified_after_withdrawal` (settled at the owner, a confirmation in force, and an earlier one withdrawn: the owner does not state which confirmation settled it) or `confirmation_on_voided_invoice`. The owner's answer and the records here are two reads, not one snapshot: read again before acting. A confirmation is referred to by its position, with its times, its amount and whether its event was published; no identifier, reason, evidence, justification or operator is part of the answer (D-179). It changes, sends and repairs nothing: a difference is resolved by the owner of the record delivering its event. When the owner cannot be read the answer is an error, never `consistent`. The reconciliation of a period and the withdrawal of a confirmation stay without a route (D-168).
+
 ## 5. Invoice read between the services
 
 `GET /internal/finance/invoices/{invoiceId}/facts` in competition-service, for a service caller with the audience `hamsu-competition-invoice-read` (the name proposed in `FEE-settlement-integration.md`, decided by MasterAgent on 2027-01-01 as a technical decision; the scope of `svc-contract-service` is not provisioned yet). 200 `{ invoice_id, allocation_id, liable_party_id, amount, currency, status }`, `amount` as a decimal string; 404 for an unknown id; `Cache-Control: no-store`. contract-service asks at each request and keeps no copy. A missing or malformed answer is `503 INVOICE_SOURCE_UNAVAILABLE`, never "no invoice" and never an invoice.
 
 **Known limits.** The body of an upload is read into memory (at most 6 MiB) before the session is checked; the limit of the route in Kong and at the edge is the bound. The two lists of one invoice are not paged; the limit of 20 receipts bounds them.
+
+The read also states `synthetic_test` (a test invoice, D-362 item 4), `due_at` (the payment deadline of the open fee debt of that invoice; null while no debt is recorded, its restriction is paused, or the debt is closed, so a paid invoice never reads as late) and `restriction_paused`. contract-service passes them to the payer in the receipt list as `syntheticTest`, `dueAt` and `restrictionPaused`. Overdue is never stated: the page compares `dueAt` with the server time (D-289). An owner of an earlier release states none of them; they then read as no test mark and no deadline, so both services are released together before a page relies on them.
+
+**Where to pay (built, not merged; MasterAgent ruling of 2027-01-01, to be recorded in `agent-coordination.md`; texts editable in the panel by D-363).** competition-service keeps the text that tells a payer where the platform fee is paid as versions of one text (`fee_account_text_version`, `V24`): the newest is in force, earlier ones are kept, a version without a text takes it away. It is entered only by the Super Admin (`GET`/`PUT /internal/finance/fee-account-text`, on the client and audience of the finance commands; no key, no grant). The content is the Owner's; none is in code, migrations or tests. Where only test accounts may act (D-362) only content stated as invented test content is accepted and shown, always as a test; in production test content is neither accepted nor shown. A text is shown only on an invoice of its own kind (a test text on a test invoice, any other on an invoice that is not a test). Control characters and invisible formatting characters (bidirectional overrides and isolates, marks, zero-width characters other than ZWNJ, the soft hyphen, line and paragraph separators) are refused, because they can disguise an account number. Each entered version sends `fee.account_text_changed` with the digest of the text and without the text; no service reads that event yet, so the audit record of D-199 item 3 stays open. Built for invented test text; the independent reading has not found it ready for a real account. The invoice read states it as `fee_account_text` `{ text, test }` for an invoice that is not settled or voided, and the payer's receipt list carries it as `feeAccount`; null means that nothing is shown.
 
 ## 6. What a deployment needs before anything works
 

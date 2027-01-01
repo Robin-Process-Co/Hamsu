@@ -33,13 +33,14 @@ type Row = {
   issued_at: Date;
   settled_at: Date | null;
   last_cause: string | null;
+  synthetic_test: boolean;
 };
 
 // The title is the snapshot taken when the opportunity was published; it is never refreshed.
 const SELECT = `
   SELECT i.invoice_id, i.invoice_number, i.allocation_id, i.opportunity_id, co.title AS opportunity_title, i.liable_side,
          i.fee_basis_amount::text, i.fee_amount_irr::text, i.fee_rate_percent::text, i.tariff_model, i.status, i.issued_at,
-         i.settled_at,
+         i.settled_at, i.synthetic_test,
          (SELECT t.cause FROM invoice_status_transition t WHERE t.invoice_id = i.invoice_id ORDER BY t.transition_seq DESC LIMIT 1) AS last_cause
     FROM invoice i LEFT JOIN competition_opportunity co ON co.opportunity_id = i.opportunity_id`;
 
@@ -61,6 +62,8 @@ function view(r: Row) {
     feeRatePercent: dec(r.fee_rate_percent),
     tariffModel: r.tariff_model,
     status: r.status,
+    /** A test invoice of a listed test account (D-362 item 4): shown as a test, and no real obligation. */
+    syntheticTest: r.synthetic_test === true,
     outstanding,
     // Partial payments are not in use: an unpaid invoice is outstanding in full.
     outstandingAmount: outstanding ? dec(r.fee_amount_irr) : "0",

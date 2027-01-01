@@ -16,12 +16,14 @@ import { getPool } from "./db";
  * - `payment:confirm` (Decision D-005): the decision on payment evidence, which is the review of a
  *   receipt (taken into review, accepted for confirmation, rejected) and the confirmation itself.
  * - `invoice:view`: the reads.
- * Withdrawing a confirmation and reconciliation have no entry: they stay closed (Decision D-168).
+ * Withdrawing a confirmation and the reconciliation of a period have no entry: they stay closed
+ * (Decision D-168). The comparison of one invoice with its payment record is a read of that invoice.
  * A key becomes usable only through a recorded decision and a change to this map; no setting,
  * header or stored value can add one.
  */
 const APPROVED_KEYS: Record<string, string> = {
   "receipt.view": "invoice:view",
+  "invoice.payment_state": "invoice:view",
   "receipt.review": "payment:confirm",
   "payment.confirm": "payment:confirm",
 };
@@ -46,6 +48,35 @@ export async function authorizeCommand(headers: HeaderBag, command: string, kind
   // Who acted, through which client and session, with which permission. Never a token.
   console.log(JSON.stringify({
     service: "contract-service", event: "admin_command_authorized", command, permission: required,
+    operatorId: caller.operatorId, sessionId: caller.sessionId, clientId: caller.clientId,
+    correlationId: headerValue(headers, "x-request-id") ?? null,
+  }));
+  return caller;
+}
+
+/**
+ * A read or command of the Super Admin alone (technical decision of MasterAgent, 2027-01-01: the
+ * texts of the rejection reasons). No Permission Catalog key stands for it, so the key map is not
+ * used and `X-Admin-Permission` is not read: a header written by the caller proves nothing. The
+ * Super Admin is proven by the realm role inside the verified operator token (Decision D-161), on
+ * the same two audiences and clients as the other Admin calls of this service.
+ */
+export async function authorizeSuperAdmin(headers: HeaderBag, command: string, kind: CommandKind): Promise<AdminCommandCaller> {
+  const read = process.env.CONTRACT_FINANCE_READ_AUDIENCE?.trim();
+  const write = process.env.CONTRACT_COMMAND_AUDIENCE?.trim();
+  if (read && write && read === write) throw new AdminCommandError("ADMIN_COMMAND_UNCONFIGURED", "Admin command API is not configured", 503);
+  const caller = requireAdminCommandCaller(headers, kind === "read"
+    ? { audience: read, clientIds: process.env.CONTRACT_FINANCE_READ_CLIENT_ID }
+    : { audience: write, clientIds: process.env.CONTRACT_COMMAND_CLIENT_ID });
+  if (!caller.realmRoles.includes("super_admin")) {
+    throw new AdminCommandError("SUPER_ADMIN_ONLY", "This command is limited to the Super Admin", 403);
+  }
+  if (kind === "sensitive") {
+    await consumeOperatorToken(caller, async (sql, params) => (await getPool().query(sql, params as never[])).rowCount ?? 0);
+  }
+  // Who acted, through which client and session. Never a token.
+  console.log(JSON.stringify({
+    service: "contract-service", event: "admin_command_authorized", command, permission: "super_admin",
     operatorId: caller.operatorId, sessionId: caller.sessionId, clientId: caller.clientId,
     correlationId: headerValue(headers, "x-request-id") ?? null,
   }));

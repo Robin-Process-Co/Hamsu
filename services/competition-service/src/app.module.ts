@@ -9,6 +9,7 @@ import { InternalAllocationDisclosureController } from "./http/allocation-disclo
 import { ConfigSyncController } from "./http/config-sync.controller";
 import { InternalConfirmationReviewController } from "./http/confirmation-review-internal.controller";
 import { InternalFeeDebtController } from "./http/fee-debt-internal.controller";
+import { InternalFeeAccountTextController } from "./http/fee-account-text-internal.controller";
 import { InternalFeesController } from "./http/fees-internal.controller";
 import { InternalInvoiceFactsController } from "./http/invoice-facts-internal.controller";
 import { InternalInvoiceIssuanceController } from "./http/invoice-issuance-internal.controller";
@@ -17,7 +18,7 @@ import { InternalReportsController } from "./http/reports-internal.controller";
 
 @Module({
   imports: [HealthModule.forRoot("competition-service", [pingDb])],
-  controllers: [ConfigSyncController, InternalInvoiceFactsController, OffersController, CompetitionsController, InvoicesController, InternalCompetitionsController, InternalConfirmationReviewController, InternalFeesController, InternalFeeDebtController, InternalAllocationDisclosureController, InternalInvoiceIssuanceController, InternalReleaseCauseController, InternalReportsController],
+  controllers: [ConfigSyncController, InternalInvoiceFactsController, OffersController, CompetitionsController, InvoicesController, InternalCompetitionsController, InternalConfirmationReviewController, InternalFeesController, InternalFeeDebtController, InternalAllocationDisclosureController, InternalInvoiceIssuanceController, InternalFeeAccountTextController, InternalReleaseCauseController, InternalReportsController],
   providers: [{ provide: APP_GUARD, useClass: CsrfGuard }],
 })
 export class AppModule {}

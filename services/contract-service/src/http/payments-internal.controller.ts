@@ -6,6 +6,7 @@ import { badRequest, notFound, requireUuid } from "../infra/errors";
 import { confirmPayment } from "../payment/payment-confirmation";
 import { receiptQueue, REJECTION_REASONS, reviewerReceipts, reviewReceipt, type ReceiptReviewStatus } from "../payment/payment-receipt";
 import { receiptContent } from "../payment/receipt-upload";
+import { invoicePaymentState } from "../payment/payment-records";
 
 type Reply = { status(code: number): Reply; set(headers: Record<string, string>): Reply; end(bytes: Buffer): void };
 const OUTCOMES = ["under_review", "accepted_for_confirmation", "rejected"] as const;
@@ -27,7 +28,8 @@ const optionalText = (value: unknown, name: string, max = 1000): string | null =
  * for the reads and `hamsu-contract-command` for the commands.
  * The operator is the subject of the operator token; no field of the request can name one. An
  * operator of the Admin realm is never a Main party, and the payer's routes cannot confirm, so
- * nobody confirms their own payment. Withdrawal of a confirmation and reconciliation have no route.
+ * nobody confirms their own payment. Withdrawal of a confirmation and the reconciliation of a
+ * period have no route; the comparison of one invoice with its payment record is a read.
  */
 @ApiTags("internal-payments")
 @ApiBearerAuth("bearer")
@@ -52,6 +54,15 @@ export class InternalPaymentsController {
     return { invoiceId: id, receipts: (await reviewerReceipts(id)).map(({ objectKey: _objectKey, ...receipt }) => receipt) };
   }
 
+  @Get("invoices/:invoiceId/payment-state")
+  @ApiOperation({ operationId: "readInvoicePaymentState", summary: "One invoice for an operator: number, amount, status, and whether its payment record agrees with its owner (invoice:view)", description: "Audience: internal (hamsu-contract-finance-read). 200 { invoiceId, invoice { number, status, amount, currency, syntheticTest, dueAt }, confirmations[], confirmationInForce, state }; the invoice is what its owner states at that moment, and the two reads are not one snapshot: read again before acting. Never cached. state is consistent, confirmation_not_applied, withdrawal_not_applied, settled_without_confirmation, settled_unverified_after_withdrawal or confirmation_on_voided_invoice. A confirmation is referred to by its position and carries paidAt, confirmedAt, amount, currency, eventPublished, withdrawnAt and withdrawalEventPublished: no identifier, reason, evidence, justification or operator. It changes and sends nothing. 404 when the owner knows no such invoice; 503 INVOICE_SOURCE_UNAVAILABLE when the owner cannot be read: never answered as consistent then." })
+  async paymentState(@Headers() headers: HeaderBag, @Param("invoiceId") invoiceId: string, @Res({ passthrough: true }) res: Reply) {
+    const id = requireUuid(invoiceId, "invoiceId");
+    await authorizeCommand(headers, "invoice.payment_state", "read");
+    res.set({ "Cache-Control": "private, no-store" });
+    return invoicePaymentState(id);
+  }
+
   @Get("receipts/:receiptId/content")
   @ApiOperation({ operationId: "readReceiptContent", summary: "The stored file of one receipt (invoice:view)", description: "Audience: internal (hamsu-contract-finance-read). Served as a download: never rendered, sniffed or cached. 404 for an unknown receipt; 503 RECEIPT_STORAGE_UNAVAILABLE without storage." })
   async content(@Headers() headers: HeaderBag, @Param("receiptId") receiptId: string, @Res() res: Reply): Promise<void> {
@@ -73,6 +84,8 @@ export class InternalPaymentsController {
 
   @Post("receipts/:receiptId/review")
   @HttpCode(200)
+  @ApiResponse({ status: 403, description: "SYNTHETIC_ACCOUNT_REQUIRED: only listed test accounts may act here (D-362) and the party that sent the receipt is not one now. The operator token was used: a retry needs a new one." })
+  @ApiResponse({ status: 503, description: "SYNTHETIC_STANDING_UNAVAILABLE: identity could not be read. The operator token was used: a retry needs a new one." })
   @ApiOperation({ operationId: "reviewReceipt", summary: "Move the review of a receipt (payment:confirm)", description: "Audience: internal (hamsu-contract-command); needs a new operator token. Body: { to: under_review | accepted_for_confirmation | rejected, expectedStatus, note?, reasonCode? }. A rejection needs a note (internal, never shown) and a reasonCode from the proposed standard list (shown to the payer). 409 RECEIPT_REVIEW_CHANGED or RECEIPT_REVIEW_FINAL. Accepting a receipt confirms nothing." })
   async review(@Headers() headers: HeaderBag, @Param("receiptId") receiptId: string, @Body() body: unknown) {
     const id = requireUuid(receiptId, "receiptId");

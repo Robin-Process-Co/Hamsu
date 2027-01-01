@@ -28,7 +28,7 @@ async function fresh(): Promise<void> {
   // The payment tables refuse TRUNCATE. Only the test database is emptied, by its superuser.
   await withTransaction(async (db) => {
     await db.query("SET LOCAL session_replication_role = replica");
-    await db.query("TRUNCATE payment_receipt_review, payment_receipt, payment_confirmation_withdrawal, payment_confirmation, outbox_message, operator_token_use");
+    await db.query("TRUNCATE receipt_rejection_reason_text_version, payment_receipt_review, payment_receipt, payment_confirmation_withdrawal, payment_confirmation, outbox_message, operator_token_use");
   });
 }
 
@@ -218,6 +218,15 @@ test("receipt routes: closed until the switch is on; the payer sends a receipt o
 
     const list = await call(receipts(own), { session: "payer" });
     assert.deepEqual([list.status, list.body.invoiceId, list.body.receipts.length, list.body.upload], [200, own, 2, { open: true, reason: null }]);
+    // The owner stated no deadline and no test mark for this invoice: none is invented.
+    assert.deepEqual([list.body.syntheticTest, list.body.dueAt, list.body.restrictionPaused], [false, null, null]);
+    Object.assign(invoices.get(own)!, { syntheticTest: true, dueAt: "2027-03-13T08:30:00.000Z", restrictionPaused: false });
+    const marked = await call(receipts(own), { session: "payer" });
+    assert.deepEqual([marked.body.syntheticTest, marked.body.dueAt, marked.body.restrictionPaused], [true, "2027-03-13T08:30:00.000Z", false]);
+    assert.deepEqual(Object.keys(marked.body).sort(), ["dueAt", "feeAccount", "invoiceId", "receipts", "restrictionPaused", "syntheticTest", "upload"]);
+    assert.equal(marked.body.feeAccount, null);
+    Object.assign(invoices.get(own)!, { feeAccountText: { text: "TEST ONLY: no real account. Invented text.", test: true } });
+    assert.deepEqual((await call(receipts(own), { session: "payer" })).body.feeAccount, { text: "TEST ONLY: no real account. Invented text.", test: true });
     // The page learns before the form whether sending is possible.
     assert.deepEqual((await call(receipts(invoice(payer, "settled")), { session: "payer" })).body.upload, { open: false, reason: "invoice_closed" });
     setReceiptScanner(null);
@@ -309,6 +318,108 @@ test("identity adapter D-362: a test account only when identity says exactly tru
   }
 });
 
+test("invoice read adapter: the test mark and the deadline are taken as the owner states them; absent they are no and none, and a wrong value is no answer", async () => {
+  const { serviceTokens } = await import("../../src/infra/service-token");
+  const { httpInvoiceRead } = await import("../../src/infra/invoice-read");
+  const tokens = serviceTokens as unknown as { get: (scope: string) => Promise<string> };
+  const [get, fetched, url] = [tokens.get, globalThis.fetch, process.env.COMPETITION_INTERNAL_URL];
+  const id = randomUUID();
+  const six = { invoice_id: id, allocation_id: randomUUID(), liable_party_id: randomUUID(), amount: "1300", currency: "IRR", status: "issued" };
+  let answer: Record<string, unknown> = six;
+  try {
+    tokens.get = async () => "unit-test-token";
+    process.env.COMPETITION_INTERNAL_URL = "http://competition.invalid";
+    globalThis.fetch = (async () => new Response(JSON.stringify(answer), { status: 200, headers: { "content-type": "application/json" } })) as typeof fetch;
+    const read = async () => { const f = await httpInvoiceRead.invoice(id); return [f?.syntheticTest, f?.dueAt, f?.restrictionPaused]; };
+    // An owner of an earlier release states none of the three.
+    assert.deepEqual(await read(), [false, null, null]);
+    answer = { ...six, synthetic_test: true, due_at: "2027-03-13T12:00:00+03:30", restriction_paused: false };
+    assert.deepEqual(await read(), [true, "2027-03-13T08:30:00.000Z", false]);
+    answer = { ...six, synthetic_test: false, due_at: null, restriction_paused: true };
+    assert.deepEqual(await read(), [false, null, true]);
+    answer = { ...six, synthetic_test: false, due_at: null, restriction_paused: null };
+    assert.deepEqual(await read(), [false, null, null]);
+    answer = { ...six, invoice_number: "INV-1405-000007" };
+    assert.equal((await httpInvoiceRead.invoice(id))?.invoiceNumber, "INV-1405-000007");
+    answer = { ...six, fee_account_text: { text: "TEST ONLY: invented text", test: true, other: 1 } };
+    assert.deepEqual((await httpInvoiceRead.invoice(id))?.feeAccountText, { text: "TEST ONLY: invented text", test: true });
+    answer = { ...six, fee_account_text: null };
+    assert.equal((await httpInvoiceRead.invoice(id))?.feeAccountText, null);
+    for (const wrong of [{ fee_account_text: "x" }, { fee_account_text: { text: "", test: true } }, { fee_account_text: { text: "x" } }, { fee_account_text: { text: "x", test: "yes" } }, { invoice_number: "7" }, { invoice_number: 7 }, { synthetic_test: "true" }, { synthetic_test: 1 }, { synthetic_test: null }, { due_at: "soon" }, { due_at: 7 }, { restriction_paused: "no" }]) {
+      answer = { ...six, ...wrong };
+      await assert.rejects(httpInvoiceRead.invoice(id), undefined, JSON.stringify(wrong));
+    }
+  } finally {
+    tokens.get = get;
+    globalThis.fetch = fetched;
+    if (url === undefined) delete process.env.COMPETITION_INTERNAL_URL; else process.env.COMPETITION_INTERNAL_URL = url;
+  }
+});
+
+test("party test standing adapter D-362: only an answer of the contract is read; anything else is no answer, never 'listed'", async () => {
+  const { serviceTokens } = await import("../../src/infra/service-token");
+  const { httpPartyTestStandingPort } = await import("../../src/infra/party-test-standing-port");
+  const tokens = serviceTokens as unknown as { get: (scope: string) => Promise<string>; forget: (scope: string) => void };
+  const [get, forget, fetched, url] = [tokens.get, tokens.forget, globalThis.fetch, process.env.IDENTITY_INTERNAL_URL];
+  const party = randomUUID();
+  const listed = { contractVersion: 1, partyId: party, syntheticTest: true };
+  let answer: { status: number; body: unknown } | "down" = { status: 200, body: listed };
+  const seen: Array<[string, string | null]> = [];
+  const forgotten: string[] = [];
+  const unreadable = /cannot be read/;
+  try {
+    tokens.get = async (scope) => `token-for-${scope}`;
+    tokens.forget = (scope) => void forgotten.push(scope);
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      seen.push([String(input), new Headers(init?.headers).get("authorization")]);
+      if (answer === "down") throw new Error("connection refused");
+      return new Response(typeof answer.body === "string" ? answer.body : JSON.stringify(answer.body), { status: answer.status, headers: { "content-type": "application/json" } });
+    }) as typeof fetch;
+    // No address of identity: no answer, and no call.
+    delete process.env.IDENTITY_INTERNAL_URL;
+    await assert.rejects(httpPartyTestStandingPort.isTestParty(party), unreadable);
+    assert.equal(seen.length, 0);
+    process.env.IDENTITY_INTERNAL_URL = "http://identity.invalid";
+    assert.equal(await httpPartyTestStandingPort.isTestParty(party), true);
+    assert.deepEqual(seen, [[`http://identity.invalid/internal/identity/party-test-standing/${party}`, "Bearer token-for-hamsu-participation-read"]]);
+    // Identity answers the id in lower case whatever the caller wrote.
+    assert.equal(await httpPartyTestStandingPort.isTestParty(party.toUpperCase()), true);
+    answer = { status: 200, body: { ...listed, syntheticTest: false } };
+    assert.equal(await httpPartyTestStandingPort.isTestParty(party), false);
+    const noAnswers: Array<{ status: number; body: unknown } | "down"> = [
+      "down",
+      // Another status, also with a body that would be an answer.
+      { status: 404, body: listed }, { status: 403, body: listed }, { status: 500, body: listed }, { status: 503, body: listed }, { status: 201, body: listed },
+      // Not the contract.
+      { status: 200, body: "not json" }, { status: 200, body: "null" }, { status: 200, body: {} },
+      { status: 200, body: { ...listed, contractVersion: 2 } }, { status: 200, body: { ...listed, contractVersion: "1" } }, { status: 200, body: { partyId: party, syntheticTest: true } },
+      { status: 200, body: { ...listed, partyId: randomUUID() } }, { status: 200, body: { ...listed, partyId: 7 } }, { status: 200, body: { contractVersion: 1, syntheticTest: true } },
+      // No exact boolean.
+      { status: 200, body: { contractVersion: 1, partyId: party } }, { status: 200, body: { ...listed, syntheticTest: "true" } },
+      { status: 200, body: { ...listed, syntheticTest: 1 } }, { status: 200, body: { ...listed, syntheticTest: null } },
+    ];
+    for (const next of noAnswers) {
+      answer = next;
+      await assert.rejects(httpPartyTestStandingPort.isTestParty(party), unreadable, JSON.stringify(next));
+    }
+    assert.deepEqual(forgotten, []);
+    // 401: no answer, and the token is forgotten so that the next call asks for a new one.
+    answer = { status: 401, body: listed };
+    await assert.rejects(httpPartyTestStandingPort.isTestParty(party), unreadable);
+    assert.deepEqual(forgotten, ["hamsu-participation-read"]);
+    // No token: no answer, and identity is not called.
+    const calls = seen.length;
+    tokens.get = async () => { throw new Error("no token"); };
+    await assert.rejects(httpPartyTestStandingPort.isTestParty(party), unreadable);
+    assert.equal(seen.length, calls);
+  } finally {
+    tokens.get = get;
+    tokens.forget = forget;
+    globalThis.fetch = fetched;
+    if (url === undefined) delete process.env.IDENTITY_INTERNAL_URL; else process.env.IDENTITY_INTERNAL_URL = url;
+  }
+});
+
 test("receipt routes: the Admin commands need both tokens of their own audience and the exact permission; review and confirmation record the operator of the token", async () => {
   await fresh();
   await start();
@@ -351,6 +462,18 @@ test("receipt routes: the Admin commands need both tokens of their own audience 
     // A token of the commands opens no read, and a token of the reads no command.
     assert.equal((await call(list, { headers: realm.headers("invoice:view") })).status, 401);
     assert.equal((await call(`${BASE}/receipts/${first}/review`, { headers: reads("payment:confirm"), json: { to: "under_review", expectedStatus: "uploaded" } })).status, 401);
+    // The comparison of one invoice with its payment record is a read under invoice:view and nothing else.
+    const paymentState = `${BASE}/invoices/${own}/payment-state`;
+    assert.equal((await call(paymentState, { headers: realm.headers("invoice:view") })).status, 401);
+    for (const permission of [undefined, "payment:confirm", "*", "super_admin"]) {
+      assert.equal((await call(paymentState, { headers: reads(permission) })).status, 403, String(permission));
+    }
+    const compared = await call(paymentState, { headers: reads("invoice:view") });
+    assert.equal(compared.headers.get("cache-control"), "private, no-store");
+    assert.deepEqual(Object.keys(compared.body.invoice).sort(), ["amount", "currency", "dueAt", "number", "status", "syntheticTest"]);
+    assert.deepEqual([compared.status, compared.body.invoiceId, compared.body.confirmations, compared.body.confirmationInForce, compared.body.state], [200, own, [], false, "consistent"]);
+    assert.equal((await call(`${BASE}/invoices/${randomUUID()}/payment-state`, { headers: reads("invoice:view") })).status, 404);
+    assert.equal((await call(`${BASE}/invoices/not-an-id/payment-state`, { headers: reads("invoice:view") })).status, 400);
 
     // No token, a Main session, a token of another audience or client, another or no permission, the Super Admin role stated.
     const SUPER = { realm_access: { roles: ["super_admin"] } };
@@ -425,6 +548,48 @@ test("receipt routes: the Admin commands need both tokens of their own audience 
     const mine = await call(receipts(own), { session: "payer" });
     assert.deepEqual(mine.body.receipts.map((r: Record<string, unknown>) => [r.receiptId, r.reviewStatus, r.rejectionReason]), [[first, "rejected", "payment_not_found"], [second, "uploaded", null]]);
     assert.equal(/statement|operator-7|reviewNote/.test(JSON.stringify(mine.body)), false);
+    // No text was entered for the reason: the page shows its own. An entered one is read per language.
+    assert.deepEqual(mine.body.receipts.map((r: Record<string, unknown>) => r.rejectionReasonText), [null, null]);
+    const TEXTS = `${BASE}/rejection-reason-texts`;
+    const superRead = reads(undefined, SUPER);
+    // Super Admin only: a permission stated in a header opens nothing, with either key.
+    for (const headers of [reads("invoice:view"), reads("payment:confirm"), reads()]) {
+      const refused = await call(TEXTS, { headers });
+      assert.deepEqual([refused.status, refused.body.code], [403, "SUPER_ADMIN_ONLY"]);
+    }
+    for (const permission of ["payment:confirm", undefined]) {
+      const refused = await call(`${TEXTS}/payment_not_found`, { method: "PUT", headers: realm.headers(permission), json: { fa: "x", en: null, expectedVersionNo: null } });
+      assert.deepEqual([refused.status, refused.body.code], [403, "SUPER_ADMIN_ONLY"]);
+    }
+    // No token; a token of the other audience on each route.
+    assert.equal((await call(TEXTS, { session: "payer" })).status, 401);
+    assert.equal((await call(TEXTS, { headers: realm.headers(undefined, SUPER) })).status, 401);
+    assert.equal((await call(`${TEXTS}/payment_not_found`, { method: "PUT", headers: superRead, json: { fa: "x", en: null, expectedVersionNo: null } })).status, 401);
+    const empty = await call(TEXTS, { headers: superRead });
+    assert.deepEqual([empty.status, empty.body.items.map((i: { code: string; inForce: unknown }) => [i.code, i.inForce])],
+      [200, [["unreadable", null], ["wrong_invoice", null], ["amount_mismatch", null], ["payment_not_found", null], ["duplicate", null], ["other", null]]]);
+    const put = (code: string, json: object) => call(`${TEXTS}/${code}`, { method: "PUT", headers: realm.headers(undefined, SUPER), json });
+    const codes: string[] = [];
+    for (const [code, json] of [["no_such_reason", { fa: "x", en: null, expectedVersionNo: null }], ["payment_not_found", { fa: "", en: null, expectedVersionNo: null }],
+      ["payment_not_found", { fa: "x".repeat(501), en: null, expectedVersionNo: null }], ["payment_not_found", { fa: "x", en: "12\u202e34", expectedVersionNo: null }], ["payment_not_found", { fa: "x", en: null }],
+      ["payment_not_found", { fa: "x", en: null, expectedVersionNo: 4 }]] as Array<[string, object]>) codes.push((await put(code, json)).body.code);
+    assert.deepEqual(codes, ["VALIDATION_FAILED", "REASON_TEXT_INVALID", "REASON_TEXT_INVALID", "REASON_TEXT_INVALID", "VALIDATION_FAILED", "REASON_TEXT_CHANGED"]);
+    assert.equal((await query<{ n: string }>("SELECT count(*)::text AS n FROM receipt_rejection_reason_text_version"))[0].n, "0");
+    // Invented test wording only.
+    const entered = await put("payment_not_found", { fa: "  متن آزمایشی دلیل  ", en: null, expectedVersionNo: null });
+    assert.deepEqual([entered.status, entered.body.versionNo, entered.body.fa, entered.body.en, entered.body.enteredBy], [200, 1, "متن آزمایشی دلیل", null, "operator-7"]);
+    const shown = await call(receipts(own), { session: "payer" });
+    assert.deepEqual(shown.body.receipts.map((r: Record<string, unknown>) => r.rejectionReasonText), [{ fa: "متن آزمایشی دلیل", en: null }, null]);
+    assert.equal(/operator-7|enteredBy|versionNo/.test(JSON.stringify(shown.body)), false);
+    // Based on a version that is not in force: nothing is written. Both languages back to null: the page's own text again.
+    assert.equal((await put("payment_not_found", { fa: "y", en: "y", expectedVersionNo: null })).body.code, "REASON_TEXT_CHANGED");
+    assert.equal((await put("payment_not_found", { fa: null, en: null, expectedVersionNo: 1 })).body.versionNo, 2);
+    assert.deepEqual((await call(receipts(own), { session: "payer" })).body.receipts.map((r: Record<string, unknown>) => r.rejectionReasonText), [null, null]);
+    const kept = (await call(TEXTS, { headers: superRead })).body.items.find((i: { code: string }) => i.code === "payment_not_found");
+    assert.deepEqual([kept.inForce.versionNo, kept.versions.map((v: { versionNo: number; fa: string | null }) => [v.versionNo, v.fa])], [2, [[2, null], [1, "متن آزمایشی دلیل"]]]);
+    await assert.rejects(query("UPDATE receipt_rejection_reason_text_version SET text_fa = 'x'"), /cannot be changed or removed/);
+    await assert.rejects(query("DELETE FROM receipt_rejection_reason_text_version"), /cannot be changed or removed/);
+    await assert.rejects(query("TRUNCATE receipt_rejection_reason_text_version"));
     // Accepting a receipt confirms nothing.
     assert.equal((await call(review(second), { headers: realm.headers("payment:confirm"), json: { to: "accepted_for_confirmation", expectedStatus: "uploaded" } })).status, 200);
     assert.deepEqual([await count("payment_confirmation"), await count("outbox_message")], [0, 0]);

@@ -5,6 +5,7 @@ import { getPool, query, withTransaction, type Db } from "../infra/db";
 import { badRequest, conflict, notFound, unavailable } from "../infra/errors";
 import { cancelPendingJobs, deferJob, finishJob, scheduleJob, type Job } from "../infra/jobs";
 import { enqueueEvent } from "../infra/outbox";
+import { requireTestParties } from "../infra/party-test-standing-port";
 import { resultConfirmationPort } from "../infra/result-confirmation-port";
 import { RESERVATION_JOB } from "./closure";
 import { bumpLock, dbClock, lockCompetition, type Clock, type ClockFn } from "./store";
@@ -172,6 +173,13 @@ export async function getReviewCase(allocationId: string, clockFn: ClockFn = dbC
   };
 }
 
+/**
+ * D-362: where only test accounts may act, an operator's command on a case goes on only when identity reports
+ * both of its parties as listed test accounts now. Asked outside the transaction; the parties of an allocation
+ * never change. Reads of a case are not affected.
+ */
+const requireTestCase = (row: CaseRow) => requireTestParties([row.participant_party_id, row.organizer_party_id]);
+
 function requireText(value: unknown, code: string): string {
   const text = typeof value === "string" ? value.trim() : "";
   if (text.length < 3 || text.length > 2000) throw badRequest(code, "A text of 3 to 2000 characters is required");
@@ -181,6 +189,7 @@ function requireText(value: unknown, code: string): string {
 /** A note of the reviewer: taking the case, what was found, the outcome. It changes nothing but the record, also after the case ended. */
 export async function recordReviewNote(operator: ReviewOperator, allocationId: string, body: unknown, clockFn: ClockFn = dbClock) {
   const note = requireText((body as Record<string, unknown> | null)?.note, "NOTE_REQUIRED");
+  await requireTestCase(await load(getPool(), allocationId));
   await withTransaction(async (db) => {
     const row = await load(db, allocationId);
     await step(db, row.allocation_id, "noted", operator.operatorId, await clockFn(db), note);
@@ -195,7 +204,9 @@ export async function recordReviewNote(operator: ReviewOperator, allocationId: s
 export async function extendReviewCase(operator: ReviewOperator, allocationId: string, body: unknown, clockFn: ClockFn = dbClock) {
   const input = (body ?? {}) as Record<string, unknown>;
   const reason = requireText(input.reason, "REASON_REQUIRED");
-  const opportunityId = (await load(getPool(), allocationId)).opportunity_id;
+  const found = await load(getPool(), allocationId);
+  await requireTestCase(found);
+  const opportunityId = found.opportunity_id;
   await withTransaction(async (db) => {
     if (!(await lockCompetition(db, opportunityId))) throw notFound("Review case not found");
     const clock = await clockFn(db);
@@ -248,6 +259,7 @@ const releaseNotDecided = () => unavailable("REVIEW_CLOSE_NOT_AVAILABLE", "A rev
 export async function cancelReviewCase(_operator: ReviewOperator, allocationId: string, body: unknown): Promise<never> {
   requireText((body as Record<string, unknown> | null)?.reason, "REASON_REQUIRED");
   const row = await load(getPool(), allocationId);
+  await requireTestCase(row);
   if (row.status !== "provisional" || !row.confirmation_suspended_at) throw conflict("REVIEW_NOT_OPEN", "This allocation is not in review");
   throw releaseNotDecided();
 }
