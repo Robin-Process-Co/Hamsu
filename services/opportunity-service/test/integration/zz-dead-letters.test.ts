@@ -178,6 +178,13 @@ test("dead letters, over HTTP with a real broker: the Super Admin only; a reques
         for (let i = 0; i < 100 && (await queue.size()) < 7; i++) await new Promise((resolve) => setTimeout(resolve, 50));
         assert.deepEqual(await queue.bodies(), bodies.filter((body) => body !== JSON.stringify(good)), "only its two copies are gone, and the order is the same");
 
+        // ---- an event that says what is true already: accepted, and recorded as without effect ----
+        const repeat = envelope("competition.closed_no_winner", { opportunity_id: first, reason: "another" });
+        const [repeatHash] = await queue.put(repeat);
+        const asRepeat = await send("/commands", { eventId: repeat.event_id, sha256: repeatHash, reason: REASON });
+        const without = await confirm(asRepeat.body.commandId);
+        assert.deepEqual([without.status, without.body.state, without.body.removed, await state(first)], [200, "no_effect", true, "Closed, no winner"]);
+
         // ---- an event that was applied before: nothing is applied again, its message goes ----
         for (let i = 0; i < 100 && (await queue.size()) < 7; i++) await new Promise((resolve) => setTimeout(resolve, 50));
         await queue.put(good);
@@ -195,7 +202,7 @@ test("dead letters, over HTTP with a real broker: the Super Admin only; a reques
         assert.equal(await state(second), "Active");
 
         const { body: record } = await send("/commands");
-        assert.deepEqual([record.open, record.commands.map((c: { state: string }) => c.state)], [true, ["already_applied", "applied", "expired"]]);
+        assert.deepEqual([record.open, record.commands.map((c: { state: string }) => c.state)], [true, ["already_applied", "no_effect", "applied", "expired"]]);
         // The record can only grow, and it holds no content.
         for (const table of ["dead_letter_command", "dead_letter_command_step"]) {
           for (const change of [`UPDATE ${table} SET command_id = command_id`, `DELETE FROM ${table}`]) await assert.rejects(query(change), /./);
@@ -215,11 +222,14 @@ test("dead letters, real broker: a refusing handler leaves the message, a failur
     let handler: () => Promise<void> = async () => undefined;
     let once = async (_: string, event: Envelope, run: (event: Envelope) => Promise<void>) => { await run(event); return true; };
     let busy = false;
+    let version = 0;
+    const logged: Array<[string, Record<string, string | null>]> = [];
     let rule: () => ReturnType<ReplayRule> = () => null;
     const replay = deadLetterReplay<Envelope>({
       queue: INBOX, access: brokerAccess, rules: { "test.replayed": () => rule(), "test.unhandled": allowed }, handlers: { "test.replayed": () => handler() },
       once: (...given) => once(...given), query: (sql, params) => query(sql, params) as Promise<never[]>,
       alone: async (work) => (busy ? null : { value: await work() }),
+      stateOf: async () => String(version), log: (event, detail) => { logged.push([event, detail]); }, applyMs: 500,
     });
     const code = (work: Promise<unknown>) => work.then(() => "ok", (err: { code?: string; message: string }) => err.code ?? err.message);
     const asked = async () => {
@@ -236,7 +246,7 @@ test("dead letters, real broker: a refusing handler leaves the message, a failur
       assert.equal(await queue.size(), n);
     };
 
-    handler = async () => { throw new Error("Outcome arrived before activation; retry"); };
+    handler = async () => { throw new Error("content-not-shown"); };
     const refused = await asked();
     assert.deepEqual([await code(replay.confirm("sa", refused)), await outcome(refused)], ["DEAD_LETTER_NOT_APPLIED", ["refused", false]]);
     await settled(1);
@@ -246,8 +256,13 @@ test("dead letters, real broker: a refusing handler leaves the message, a failur
     assert.deepEqual([await code(replay.confirm("sa", unclear)), await outcome(unclear)], ["DEAD_LETTER_OUTCOME_UNKNOWN", ["unknown", false]]);
     await settled(2);
 
+    assert.deepEqual(logged.map(([event, detail]) => [event, detail.outcome, detail.cause]), [
+      ["dead_letter_replay_failed", "refused", "Error"], ["dead_letter_replay_failed", "unknown", "08006"],
+    ], "a cause as a code");
+    assert.equal(JSON.stringify(logged).includes("content-not-shown"), false);
+
     // A process that ended in between leaves only the start.
-    handler = async () => undefined;
+    handler = async () => { version++; };
     const cut = await asked();
     await query("INSERT INTO dead_letter_command_step (command_id, step, recorded_by, recorded_at) VALUES ($1, 'started', 'sa', clock_timestamp())", [cut]);
     assert.deepEqual([await code(replay.confirm("sa", cut)), await outcome(cut)], ["DEAD_LETTER_COMMAND_USED", ["unknown", false]]);
@@ -270,20 +285,28 @@ test("dead letters, real broker: a refusing handler leaves the message, a failur
     assert.deepEqual([await code(replay.confirm("sa", ruled)), await outcome(ruled)], ["DEAD_LETTER_TOO_LATE", ["requested", false]]);
     assert.equal((await replay.list()).letters.filter((letter) => letter.refusal === "DEAD_LETTER_TOO_LATE").length, 4);
     rule = async () => { throw new Error("database"); };
-    assert.deepEqual([await code(replay.confirm("sa", ruled)), await outcome(ruled)], ["database", ["requested", false]]);
+    assert.deepEqual([await code(replay.confirm("sa", ruled)), await outcome(ruled)], ["DEAD_LETTER_NOT_CHECKED", ["requested", false]]);
+    assert.equal((await replay.list()).letters.find((letter) => letter.eventType === "test.unhandled")!.refusal, null, "a failing rule holds back its own letters only");
     rule = async () => null;
+    // A handler that does not come back is not waited for: nothing says what it did, and the queue is free again.
+    const normal = handler;
+    handler = () => new Promise(() => undefined);
+    const slow = await asked();
+    assert.deepEqual([await code(replay.confirm("sa", slow)), await outcome(slow), logged[logged.length - 1][1].cause], ["DEAD_LETTER_OUTCOME_UNKNOWN", ["unknown", false], "TIMEOUT"]);
+    await settled(6);
+    handler = normal;
     assert.deepEqual([await code(replay.confirm("sa", ruled)), await outcome(ruled)], ["ok", ["applied", true]]);
-    await settled(4);
+    await settled(5);
 
     busy = true;
     assert.equal(await code(replay.list()), "DEAD_LETTERS_BUSY");
     busy = false;
-    assert.equal((await replay.list()).letters.length, 4);
+    assert.equal((await replay.list()).letters.length, 5);
   });
   // Without the queue nothing is created by a reading.
   const replay = deadLetterReplay<Envelope>({
     queue: `${INBOX}.absent-${randomUUID()}`, access: brokerAccess, rules: {}, handlers: {}, once: async () => true,
-    query: async () => [], alone: async (work) => ({ value: await work() }),
+    query: async () => [], alone: async (work) => ({ value: await work() }), stateOf: async () => null, log: () => undefined,
   });
   await assert.rejects(replay.list(), { code: "DEAD_LETTER_QUEUE_ABSENT" });
   await assert.rejects(replay.list(), { code: "DEAD_LETTER_QUEUE_ABSENT" });

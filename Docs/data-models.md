@@ -958,7 +958,7 @@ Append-only record of who holds a finalized allocation, built from `allocation.f
 Append-only record of the replay of one dead letter (`operations-runbooks.md` §3.4). It names the message and never holds its content.
 
 - `dead_letter_command`: `command_id` UUID PK; `queue`; `event_id`, `event_type`, `aggregate_id`, `event_time`; `message_sha256`; `reason` (10 to 2000 characters, no personal data); `requested_by`; `requested_at`
-- `dead_letter_command_step`: `command_id` FK and `step` (`started`, `applied`, `already_applied`, `refused`, `unknown`, `removed`) — PRIMARY KEY together; one end (`applied`, `already_applied`, `refused`, `unknown`) per command; `recorded_by`; `recorded_at`
+- `dead_letter_command_step`: `command_id` FK and `step` (`started`, `applied`, `no_effect`, `already_applied`, `refused`, `unknown`, `removed`) — PRIMARY KEY together; one end (`applied`, `no_effect`, `already_applied`, `refused`, `unknown`) per command; `recorded_by`; `recorded_at`
 
 ---
 

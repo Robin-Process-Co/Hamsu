@@ -11,7 +11,7 @@
  */
 
 import { type DeadLetter, type DeadLetterOptions, type HeldDeadLetter, withDeadLetters } from "./dead-letters";
-import type { BrokerAccess } from "./event-consumer";
+import { type BrokerAccess, withDeadline } from "./event-consumer";
 import { dependencyUnavailable } from "./event-sender";
 
 export type ReplayRefusal =
@@ -20,11 +20,13 @@ export type ReplayRefusal =
   | "DEAD_LETTER_NOT_ALLOWED"
   | "DEAD_LETTER_AMBIGUOUS"
   | "DEAD_LETTER_ORDER"
-  | "DEAD_LETTER_TOO_LATE";
+  | "DEAD_LETTER_TOO_LATE"
+  | "DEAD_LETTER_NOT_CHECKED";
 
 /**
  * One allowed event type: null when this letter may be replayed now, beside the others in the queue. It may read the
- * service's own database. One that fails refuses nothing and allows nothing: the whole command fails before its start.
+ * service's own database; one that fails refuses this letter (`DEAD_LETTER_NOT_CHECKED`) and no other. It is asked outside
+ * the transaction of the handler, so what must hold while the event is applied is checked by the handler as well.
  */
 export type ReplayRule = (item: HeldDeadLetter, all: readonly HeldDeadLetter[]) => ReplayRefusal | null | Promise<ReplayRefusal | null>;
 
@@ -67,14 +69,17 @@ const REFUSAL_TEXT: Record<ReplayRefusal, string> = {
   DEAD_LETTER_AMBIGUOUS: "The queue holds another message with the same event id and other content. None of them is replayed.",
   DEAD_LETTER_ORDER: "Another event of the same record has to be applied first.",
   DEAD_LETTER_TOO_LATE: "The time in which this event had a meaning is over. It is not replayed.",
+  DEAD_LETTER_NOT_CHECKED: "Whether this event may be replayed could not be checked now. Nothing was changed.",
 };
 
 export const REPLAY_CONFIRM_MINUTES = 15;
 const MIN_REASON = 10;
 const MAX_REASON = 2000;
 
-/** What a command came to. `unknown`: it was begun and its end was never recorded, or the failure does not say. */
-export type ReplayState = "requested" | "expired" | "applied" | "already_applied" | "refused" | "unknown";
+/**
+ * What a command came to. `no_effect`: the handler accepted the event and the record is as it was. `unknown`: it was begun and its end was never recorded, or the failure does not say.
+ */
+export type ReplayState = "requested" | "expired" | "applied" | "no_effect" | "already_applied" | "refused" | "unknown";
 
 export interface ReplayCommand {
   commandId: string;
@@ -105,7 +110,21 @@ export interface DeadLetterReplayOptions<E> {
   query: <T>(sql: string, params: unknown[]) => Promise<T[]>;
   /** Runs `work` alone in the whole service, or returns null at once when another one is running. */
   alone: <T>(work: () => Promise<T>) => Promise<{ value: T } | null>;
+  /** The state of the record an event is about, in one value: equal before and after means that nothing changed. */
+  stateOf: (event: E) => Promise<string | null>;
+  /** Why something failed, as a code: never a message of an error, which could hold content. */
+  log: (event: string, detail: Record<string, string | null>) => void;
   read?: DeadLetterOptions;
+  /** For applying one event. A handler that takes longer is no longer waited for, and its outcome is `unknown`. */
+  applyMs?: number;
+}
+
+/** A code of the database, the system or a service; otherwise only the class of the error. */
+function causeOf(err: unknown): string {
+  const { code, message, name } = (err ?? {}) as { code?: unknown; message?: unknown; name?: unknown };
+  if (typeof code === "string" && /^[A-Z0-9_]{2,60}$/.test(code)) return code;
+  const own = typeof message === "string" ? /^(DEAD_LETTER[A-Z_]*):/.exec(message)?.[1] : undefined;
+  return own ?? (typeof name === "string" && /^[A-Za-z]{1,40}$/.test(name) ? name : "Error");
 }
 
 type CommandRow = {
@@ -120,7 +139,7 @@ const COMMANDS = `SELECT c.command_id, c.event_id, c.event_type, c.aggregate_id,
     e.step AS end_step, e.recorded_at AS ended_at,
     EXISTS (SELECT 1 FROM dead_letter_command_step s WHERE s.command_id = c.command_id AND s.step = 'removed') AS removed
   FROM dead_letter_command c
-  LEFT JOIN dead_letter_command_step e ON e.command_id = c.command_id AND e.step IN ('applied', 'already_applied', 'refused', 'unknown')`;
+  LEFT JOIN dead_letter_command_step e ON e.command_id = c.command_id AND e.step IN ('applied', 'no_effect', 'already_applied', 'refused', 'unknown')`;
 
 function command(row: CommandRow): ReplayCommand {
   const state: ReplayState = row.end_step ? (row.end_step as ReplayState) : row.started_at ? "unknown" : row.expired ? "expired" : "requested";
@@ -142,7 +161,7 @@ export function deadLetterReplay<E>(options: DeadLetterReplayOptions<E>) {
     let began = false;
     try {
       const answer = await options.alone(() =>
-        withDeadLetters(options.access(), dlq, { connectionName: `${dlq} reading`, readMs: 8_000, ...options.read }, (all, remove) => {
+        withDeadLetters(options.access(), dlq, { connectionName: `${dlq} reading`, readMs: 6_000, ...options.read }, (all, remove) => {
           began = true;
           return use(all, remove);
         }));
@@ -153,6 +172,7 @@ export function deadLetterReplay<E>(options: DeadLetterReplayOptions<E>) {
       const code = /^(DEAD_LETTERS_TOO_MANY|DEAD_LETTER_QUEUE_ABSENT)/.exec(String((err as Error)?.message))?.[1];
       if (code === "DEAD_LETTERS_TOO_MANY") throw refused(code, "The queue holds more messages than are read here. This is an incident to look into.");
       if (code === "DEAD_LETTER_QUEUE_ABSENT") throw refused(code, "The dead-letter queue does not exist or could not be looked up.");
+      options.log("dead_letters_unavailable", { queue: dlq, cause: causeOf(err) });
       throw new DeadLetterError("DEAD_LETTERS_UNAVAILABLE", "The dead letters could not be read. Nothing was changed.", 503);
     }
   }
@@ -167,11 +187,17 @@ export function deadLetterReplay<E>(options: DeadLetterReplayOptions<E>) {
     return row ? command(row) : null;
   };
 
+  const judge = (item: HeldDeadLetter, all: HeldDeadLetter[]): Promise<ReplayRefusal | null> =>
+    replayRefusal(item, all, options.rules).catch((err): ReplayRefusal => {
+      options.log("dead_letter_not_checked", { eventId: item.letter.eventId, eventType: item.letter.eventType, cause: causeOf(err) });
+      return "DEAD_LETTER_NOT_CHECKED";
+    });
+
   /** The letter a request names, with its equal copies. One that is gone or has other content is not replayed. */
   async function named(all: HeldDeadLetter[], eventId: string, sha256: string): Promise<{ item: HeldDeadLetter; copies: HeldDeadLetter[] }> {
     const copies = all.filter((other) => other.letter.eventId === eventId && other.letter.sha256 === sha256);
     if (!copies[0]) throw refused("DEAD_LETTER_CHANGED", "This message is no longer in the queue as it was shown. Nothing was changed.");
-    const refusal = await replayRefusal(copies[0], all, options.rules);
+    const refusal = await judge(copies[0], all);
     if (refusal) throw refused(refusal, REFUSAL_TEXT[refusal]);
     return { item: copies[0], copies };
   }
@@ -186,7 +212,7 @@ export function deadLetterReplay<E>(options: DeadLetterReplayOptions<E>) {
           const key = `${item.letter.eventId}:${item.letter.sha256}`;
           if (seen.has(key)) continue;
           seen.add(key);
-          shown.push({ ...item.letter, copies: all.filter((other) => sameEvent(other.letter, item.letter)).length, refusal: await replayRefusal(item, all, options.rules) });
+          shown.push({ ...item.letter, copies: all.filter((other) => sameEvent(other.letter, item.letter)).length, refusal: await judge(item, all) });
         }
         return shown;
       });
@@ -231,24 +257,34 @@ export function deadLetterReplay<E>(options: DeadLetterReplayOptions<E>) {
         if (!handler) throw refused("DEAD_LETTER_NOT_ALLOWED", REFUSAL_TEXT.DEAD_LETTER_NOT_ALLOWED);
         const [started] = await step(commandId, "started", operatorId);
         if (!started) throw refused("DEAD_LETTER_COMMAND_USED", "This request was already confirmed. It does not run again.");
-        let done = false;
-        let end: "applied" | "already_applied" = "applied";
+        let end: "applied" | "no_effect" | "already_applied" | null = null;
+        let begun = false;
+        let late = false;
+        const applyMs = options.applyMs ?? 6_000;
+        // `late` first: a handler that is no longer waited for changes nothing that is recorded here.
+        const timer = setTimeout(() => { late = true; }, applyMs);
         try {
-          const first = await options.once(options.queue, event, async (given) => {
+          const first = await withDeadline(options.once(options.queue, event, async (given) => {
+            const before = await options.stateOf(given);
+            begun = true;
             await handler(given);
-            done = true;
-          });
+            const after = await options.stateOf(given);
+            if (!late) end = before === after ? "no_effect" : "applied";
+          }), applyMs, "applying a dead letter");
           if (!first) end = "already_applied";
         } catch (err) {
-          // Applied, and only the marker could not be written: the record says what happened to the event.
-          if (!done) {
-            const unclear = dependencyUnavailable(err);
+          // With an end, the event was applied and only the marker could not be written: the record says what happened.
+          if (!end) {
+            const unclear = late || (begun && dependencyUnavailable(err));
+            options.log("dead_letter_replay_failed", { commandId, eventType: asked.eventType, outcome: unclear ? "unknown" : "refused", cause: late ? "TIMEOUT" : causeOf(err) });
             await step(commandId, unclear ? "unknown" : "refused", operatorId);
             if (unclear) throw new DeadLetterError("DEAD_LETTER_OUTCOME_UNKNOWN", "The event may have been applied. The message is still in the queue.", 503);
             throw refused("DEAD_LETTER_NOT_APPLIED", "The service did not accept the event. The message is still in the queue.");
           }
+        } finally {
+          clearTimeout(timer);
         }
-        await step(commandId, end, operatorId);
+        await step(commandId, end ?? "applied", operatorId);
         // A message that stays is no harm: the event is applied, and a new command only removes it.
         await remove(copies).then(() => step(commandId, "removed", operatorId), () => undefined);
       });

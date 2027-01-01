@@ -17,7 +17,7 @@ CREATE INDEX dead_letter_command_requested_idx ON dead_letter_command (requested
 
 CREATE TABLE dead_letter_command_step (
   command_id  UUID NOT NULL REFERENCES dead_letter_command (command_id),
-  step        TEXT NOT NULL CHECK (step IN ('started', 'applied', 'already_applied', 'refused', 'unknown', 'removed')),
+  step        TEXT NOT NULL CHECK (step IN ('started', 'applied', 'no_effect', 'already_applied', 'refused', 'unknown', 'removed')),
   recorded_by TEXT NOT NULL CHECK (recorded_by <> ''),
   recorded_at TIMESTAMPTZ NOT NULL,
   -- A command starts once.
@@ -25,7 +25,7 @@ CREATE TABLE dead_letter_command_step (
 );
 -- And it has one end.
 CREATE UNIQUE INDEX dead_letter_command_end_uq ON dead_letter_command_step (command_id)
-  WHERE step IN ('applied', 'already_applied', 'refused', 'unknown');
+  WHERE step IN ('applied', 'no_effect', 'already_applied', 'refused', 'unknown');
 
 CREATE TRIGGER dead_letter_command_append_only
   BEFORE UPDATE OR DELETE ON dead_letter_command

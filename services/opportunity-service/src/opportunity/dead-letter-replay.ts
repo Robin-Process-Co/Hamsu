@@ -63,6 +63,9 @@ async function alone<T>(work: () => Promise<T>): Promise<{ value: T } | null> {
 
 const replay = deadLetterReplay<Envelope>({
   queue: INBOX, access: brokerAccess, rules: REPLAY_RULES, handlers: EVENT_HANDLERS, once: handleOnce, alone,
+  stateOf: async (event) => (await query<{ state: string }>(
+    "SELECT state || ':' || row_version::text AS state FROM opportunity WHERE opportunity_id = $1", [event.aggregate_id]))[0]?.state ?? null,
+  log: (event, detail) => console.log(JSON.stringify({ service: "opportunity-service", event, ...detail })),
   query: (sql, params) => query(sql, params) as Promise<never[]>,
 });
 
