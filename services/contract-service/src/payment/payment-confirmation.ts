@@ -64,6 +64,9 @@ export function setInvoiceReadPort(port: InvoiceReadPort | null): void {
   invoiceRead = port ?? unavailableInvoiceRead;
 }
 
+/** The invoice as its owner states it now, for the other payment modules. Null when the owner knows none. */
+export const invoiceFacts = (invoiceId: string): Promise<InvoiceFacts | null> => invoiceRead.invoice(invoiceId);
+
 /** Invoice states in which a full settlement can still be confirmed. */
 const CONFIRMABLE_INVOICE_STATUS = new Set(["issued", "debt_posted", "partially_paid"]);
 const DECIMAL = /^(0|[1-9]\d*)(\.\d+)?$/;

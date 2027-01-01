@@ -453,7 +453,7 @@ Exact upload limits, cryptographic algorithms, key-rotation schedules beyond the
 | Identity documents | PDF, JPG, PNG | 10,485,760 bytes |
 | Opportunity and offer documents | PDF, JPG, PNG | 10,485,760 bytes, or the published value |
 | Support files | PDF, JPG, PNG | 5,242,880 bytes |
-| Payment receipts | PDF, JPG, PNG | not decided; the caller must name one |
+| Payment receipts | PDF, JPG, PNG | 5,242,880 bytes, named by contract-service (technical decision of MasterAgent, 2027-01-01; `Docs/proposals/payment-receipt-routes.md`) |
 | Profile and product pictures | JPG, PNG, WebP | not decided; the caller must name one |
 | Identity video | MP4 with H.264, WebM with VP8 or VP9 | 5 MB and 60 seconds |
 

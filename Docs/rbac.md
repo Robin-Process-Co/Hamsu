@@ -908,7 +908,7 @@ Every identifier falls into exactly one category:
 - The singleton restriction, explicit audited grants, no self-grant, and Super-Admin-only grant administration are unchanged. For anyone but the Super Admin (D-189), no key becomes effective without a grant.
 - **Open grant workflows (owner input needed, not settled here):**
   - The grant and revoke interface for `audit:view`, `audit:export`, `opportunity:cancel`, `organizer:clear_under_review`, `organizer:reset_self_cancel_count`, `payment:confirm` and `system_monitoring:view`.
-  - The `finance` day-one default of `payment:confirm`; the Admin plane has no `finance` role model and no payment surface yet.
+  - The `finance` day-one default of `payment:confirm`; the Admin plane has no `finance` role model and no payment surface yet. contract-service has internal commands that require `payment:confirm` and `invoice:view` (`Docs/proposals/payment-receipt-routes.md`); they grant nothing. The Super Admin holds the keys by Decision D-189; no other holder exists, and no seed, migration or default grants one.
 - A test checks that every registered key is named in this section. This is supplementary consistency evidence, not the authorization source.
 
 ### Legal texts (Decisions D-347 and D-352)

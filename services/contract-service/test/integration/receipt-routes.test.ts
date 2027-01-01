@@ -1,0 +1,328 @@
+import "reflect-metadata";
+import assert from "node:assert/strict";
+import { randomUUID } from "crypto";
+import type { AddressInfo } from "net";
+import { NestFactory } from "@nestjs/core";
+import type { NestExpressApplication } from "@nestjs/platform-express";
+import { FileRefused, type ObjectStorage } from "@hamsu/shared";
+import { AppModule } from "../../src/app.module";
+import { useReceiptUploadParser } from "../../src/http/receipts.controller";
+import { setCsrfSource } from "../../src/infra/csrf";
+import { query, withTransaction } from "../../src/infra/db";
+import { DomainError } from "../../src/infra/errors";
+import { httpIdentityPort, setIdentityPort } from "../../src/infra/identity";
+import { setReceiptScanner, setReceiptStorage } from "../../src/infra/receipt-storage";
+import { setInvoiceReadPort, type InvoiceFacts } from "../../src/payment/payment-confirmation";
+import { setReceiptFileCheck } from "../../src/payment/receipt-upload";
+import { test } from "../harness";
+
+/**
+ * The receipt routes over HTTP against PostgreSQL. Identity, the invoice owner, the file check,
+ * the scanner and the store are test doubles: this proves the routes, their refusals and what
+ * they record, not an operational receipt submission or a real payment.
+ */
+const PDF = Buffer.from("%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n", "latin1");
+const count = async (table: string) => Number((await query<{ n: string }>(`SELECT count(*)::text AS n FROM ${table}`))[0].n);
+async function fresh(): Promise<void> {
+  // The payment tables refuse TRUNCATE. Only the test database is emptied, by its superuser.
+  await withTransaction(async (db) => {
+    await db.query("SET LOCAL session_replication_role = replica");
+    await db.query("TRUNCATE payment_receipt_review, payment_receipt, payment_confirmation_withdrawal, payment_confirmation, outbox_message, operator_token_use");
+  });
+}
+
+/** Cookie `s=<name>` is a session of the account of that name; its party is set per test. */
+const parties = new Map<string, string | null>();
+const sessionName = (cookie?: string) => /(?:^|;\s*)s=([a-z0-9]+)/.exec(cookie ?? "")?.[1];
+const invoices = new Map<string, InvoiceFacts>();
+let invoiceSource: "up" | "down" = "up";
+const stored = new Map<string, { bytes: Buffer; contentType: string }>();
+const memory = {
+  async put(key: string, bytes: Buffer, contentType: string) { stored.set(key, { bytes, contentType }); },
+  async get(key: string) {
+    const found = stored.get(key);
+    if (!found) throw new Error("no such object");
+    return found.bytes;
+  },
+} as unknown as ObjectStorage;
+
+function invoice(liablePartyId: string, status = "issued"): string {
+  const invoiceId = randomUUID();
+  invoices.set(invoiceId, { invoiceId, allocationId: randomUUID(), liablePartyId, amount: "1250000", currency: "IRR", status });
+  return invoiceId;
+}
+
+let app: NestExpressApplication | null = null;
+let base = "";
+async function start(): Promise<void> {
+  setIdentityPort({
+    async resolveSession(headers) {
+      const name = sessionName(headers.cookie);
+      if (!name || !parties.has(name)) throw new DomainError("UNAUTHORIZED", "Session required", 401);
+      return { userAccountId: name };
+    },
+    async actingParty(userAccountId) { return parties.get(userAccountId) ?? null; },
+  });
+  setCsrfSource(async (cookie) => `csrf-${sessionName(cookie)}`);
+  setInvoiceReadPort({
+    async invoice(invoiceId) {
+      if (invoiceSource === "down") throw new DomainError("INVOICE_SOURCE_UNAVAILABLE", "The invoice cannot be read from its owner", 503);
+      return invoices.get(invoiceId) ?? null;
+    },
+  });
+  setReceiptFileCheck(async (file) => {
+    if (file.declaredType !== "application/pdf" || !file.filename.endsWith(".pdf") || !file.bytes.subarray(0, 5).equals(Buffer.from("%PDF-"))) {
+      throw new FileRefused("DOCUMENT_TYPE_NOT_ALLOWED");
+    }
+    return { bytes: file.bytes, contentType: "application/pdf" };
+  });
+  setReceiptStorage(memory);
+  setReceiptScanner({ async scan(bytes) { return { clean: !bytes.includes("EICAR") }; } });
+  process.env.PAYMENT_RECEIPT_ROUTES_ENABLED = "true";
+  if (app) return;
+  app = await NestFactory.create<NestExpressApplication>(AppModule, { logger: false });
+  useReceiptUploadParser(app);
+  await app.listen(0, "127.0.0.1");
+  base = `http://127.0.0.1:${(app.getHttpServer().address() as AddressInfo).port}`;
+}
+async function stop(): Promise<void> {
+  await app?.close();
+  app = null;
+  setIdentityPort(httpIdentityPort);
+  setCsrfSource(null);
+  setInvoiceReadPort(null);
+  setReceiptFileCheck(null);
+  setReceiptStorage(undefined);
+  setReceiptScanner(undefined);
+  delete process.env.PAYMENT_RECEIPT_ROUTES_ENABLED;
+}
+
+type Options = { method?: string; session?: string; csrf?: string | null; headers?: Record<string, string>; json?: unknown; file?: Buffer; type?: string; name?: string | null; key?: string };
+async function call(path: string, o: Options = {}) {
+  const method = o.method ?? (o.file || o.json !== undefined ? "POST" : "GET");
+  const headers: Record<string, string> = { ...(o.headers ?? {}) };
+  if (o.session) headers.cookie = `s=${o.session}`;
+  if (o.session && method !== "GET" && o.csrf !== null) headers["x-hamsu-csrf"] = o.csrf ?? `csrf-${o.session}`;
+  let body: string | Buffer | undefined;
+  if (o.file) {
+    headers["content-type"] = o.type ?? "application/pdf";
+    headers["idempotency-key"] = o.key ?? randomUUID();
+    if (o.name !== null) headers["x-file-name"] = encodeURIComponent(o.name ?? "رسید بانک.pdf");
+    body = o.file;
+  } else if (o.json !== undefined) {
+    headers["content-type"] = "application/json";
+    body = JSON.stringify(o.json);
+  }
+  const res = await fetch(base + path, { method, headers, body });
+  const bytes = Buffer.from(await res.arrayBuffer());
+  let parsed: Record<string, any> | null = null;
+  try {
+    parsed = JSON.parse(bytes.toString("utf8"));
+  } catch {
+    parsed = null;
+  }
+  return { status: res.status, headers: res.headers, body: parsed as Record<string, any>, bytes };
+}
+const receipts = (invoiceId: string) => `/api/v1/payments/invoices/${invoiceId}/receipts`;
+
+test("receipt routes: closed until the switch is on; the payer sends a receipt only for an own open invoice, and it confirms nothing", async () => {
+  await fresh();
+  await start();
+  try {
+    stored.clear();
+    const payer = randomUUID();
+    parties.set("payer", payer);
+    parties.set("other", randomUUID());
+    parties.set("nobody", null);
+    const own = invoice(payer);
+
+    // Closed: nothing is read, whoever asks.
+    delete process.env.PAYMENT_RECEIPT_ROUTES_ENABLED;
+    for (const res of [await call(receipts(own), { session: "payer" }), await call(receipts(own), { session: "payer", file: PDF })]) {
+      assert.deepEqual([res.status, res.body?.code], [503, "RECEIPT_ROUTES_NOT_AVAILABLE"]);
+    }
+    process.env.PAYMENT_RECEIPT_ROUTES_ENABLED = "TRUE";
+    assert.equal((await call(receipts(own), { session: "payer" })).status, 503);
+    process.env.PAYMENT_RECEIPT_ROUTES_ENABLED = "true";
+
+    // No session, no CSRF token, another party, no party, an unknown invoice: nothing is stored.
+    assert.equal((await call(receipts(own), { file: PDF })).status, 401);
+    assert.deepEqual([(await call(receipts(own), { session: "payer", file: PDF, csrf: null })).body.code, (await call(receipts(own), { session: "payer", file: PDF, csrf: "csrf-other" })).body.code], ["CSRF_TOKEN_INVALID", "CSRF_TOKEN_INVALID"]);
+    for (const [session, id] of [["other", own], ["nobody", own], ["payer", randomUUID()]] as const) {
+      for (const res of [await call(receipts(id), { session, file: PDF }), await call(receipts(id), { session })]) {
+        assert.deepEqual([res.status, res.body?.code], [404, "NOT_FOUND"], `${session} ${id === own}`);
+      }
+    }
+    assert.equal((await call(receipts("x"), { session: "payer", file: PDF })).status, 400);
+    assert.equal((await call(receipts(own), { session: "payer", file: PDF, key: "not-a-uuid" })).status, 400);
+    // An invoice that is settled or voided takes no receipt.
+    for (const status of ["settled", "voided"]) {
+      const res = await call(receipts(invoice(payer, status)), { session: "payer", file: PDF });
+      assert.deepEqual([res.status, res.body.code], [409, "INVOICE_NOT_OPEN"], status);
+    }
+    // The file: another type, a name that does not fit, an infected file.
+    assert.deepEqual([(await call(receipts(own), { session: "payer", file: PDF, type: "image/png", name: "a.png" })).body.code, (await call(receipts(own), { session: "payer", file: PDF, name: "a.exe" })).body.code, (await call(receipts(own), { session: "payer", file: PDF, name: null })).body.code],
+      ["DOCUMENT_TYPE_NOT_ALLOWED", "DOCUMENT_TYPE_NOT_ALLOWED", "DOCUMENT_TYPE_NOT_ALLOWED"]);
+    const infected = await call(receipts(own), { session: "payer", file: Buffer.concat([PDF, Buffer.from("EICAR")]) });
+    assert.deepEqual([infected.status, infected.body.code], [422, "DOCUMENT_INFECTED"]);
+    // No scanner, no store, no answer of the invoice owner: refused, never "accepted unscanned".
+    setReceiptScanner(null);
+    assert.deepEqual([(await call(receipts(own), { session: "payer", file: PDF })).status, (await call(receipts(own), { session: "payer", file: PDF })).body.code], [503, "RECEIPT_SCAN_UNAVAILABLE"]);
+    setReceiptScanner({ async scan() { throw new Error("down"); } });
+    assert.equal((await call(receipts(own), { session: "payer", file: PDF })).body.code, "RECEIPT_SCAN_UNAVAILABLE");
+    setReceiptScanner({ async scan(bytes) { return { clean: !bytes.includes("EICAR") }; } });
+    setReceiptStorage(undefined);
+    assert.deepEqual([(await call(receipts(own), { session: "payer", file: PDF })).status, (await call(receipts(own), { session: "payer", file: PDF })).body.code], [503, "RECEIPT_STORAGE_UNAVAILABLE"]);
+    setReceiptStorage(memory);
+    invoiceSource = "down";
+    for (const res of [await call(receipts(own), { session: "payer", file: PDF }), await call(receipts(own), { session: "payer" })]) {
+      assert.deepEqual([res.status, res.body.code], [503, "INVOICE_SOURCE_UNAVAILABLE"]);
+    }
+    invoiceSource = "up";
+    assert.deepEqual([await count("payment_receipt"), stored.size], [0, 0]);
+
+    // The receipt: stored once under a key that names its content, and answered as the payer reads it.
+    const key = randomUUID();
+    const sent = await call(receipts(own), { session: "payer", file: PDF, key, headers: { "x-transaction-reference": encodeURIComponent(" TRX-77 ") } });
+    assert.equal(sent.status, 201, JSON.stringify(sent.body));
+    assert.deepEqual(Object.keys(sent.body).sort(), ["invoiceId", "receiptId", "rejectionReason", "reviewStatus", "transactionReference", "uploadedAt"]);
+    assert.deepEqual([sent.body.invoiceId, sent.body.transactionReference, sent.body.reviewStatus, sent.body.rejectionReason, sent.headers.get("cache-control")], [own, "TRX-77", "uploaded", null, "no-store"]);
+    const [row] = await query<{ object_key: string; uploader_party_id: string; content_type: string; size_bytes: string }>("SELECT object_key, uploader_party_id, content_type, size_bytes::text FROM payment_receipt");
+    assert.deepEqual([row.uploader_party_id, row.content_type, row.size_bytes, stored.get(row.object_key)?.bytes.equals(PDF)], [payer, "application/pdf", String(PDF.length), true]);
+    assert.ok(row.object_key.startsWith(`receipts/${own}/${key}-`));
+
+    // A retry answers the first record; the same key with another file is refused and replaces nothing.
+    const again = await call(receipts(own), { session: "payer", file: PDF, key });
+    assert.deepEqual([again.status, again.body.receiptId], [201, sent.body.receiptId]);
+    const changed = await call(receipts(own), { session: "payer", file: Buffer.concat([PDF, Buffer.from("\n")]), key });
+    assert.deepEqual([changed.status, changed.body.code], [409, "REQUEST_ID_REUSED"]);
+    assert.deepEqual([await count("payment_receipt"), stored.size, stored.get(row.object_key)?.bytes.equals(PDF)], [1, 1, true]);
+    // A second receipt of the same invoice, with the same reference, is accepted (D-300 item 2).
+    assert.equal((await call(receipts(own), { session: "payer", file: PDF, headers: { "x-transaction-reference": "TRX-77" } })).status, 201);
+
+    const list = await call(receipts(own), { session: "payer" });
+    assert.deepEqual([list.status, list.body.invoiceId, list.body.receipts.length], [200, own, 2]);
+    assert.equal(/objectKey|object_key|reviewNote|reviewedBy|uploaderPartyId|receipts\//.test(JSON.stringify(list.body)), false);
+    // Evidence only: no confirmation, no event.
+    assert.deepEqual([await count("payment_confirmation"), await count("outbox_message")], [0, 0]);
+  } finally {
+    await stop();
+  }
+});
+
+test("receipt routes: the Admin commands need both tokens of their own audience and the exact permission; review and confirmation record the operator of the token", async () => {
+  await fresh();
+  await start();
+  const { adminRealm } = require("../../../../packages/shared/test/admin-tokens.cjs");
+  const aud = "hamsu-contract-command";
+  const client = "hamsu-admin-contract-command";
+  const realm = adminRealm({ audience: aud, clientId: client });
+  const NAMES = ["ADMIN_OIDC_ISSUER", "ADMIN_PANEL_CLIENT_ID", "ADMIN_SIGNING_KEYS_FILE", "CONTRACT_COMMAND_AUDIENCE", "CONTRACT_COMMAND_CLIENT_ID"];
+  const saved = NAMES.map((name) => [name, process.env[name]] as const);
+  const BASE = "/internal/finance/payments";
+  try {
+    stored.clear();
+    const payer = randomUUID();
+    parties.set("payer", payer);
+    const own = invoice(payer);
+    const first = (await call(receipts(own), { session: "payer", file: PDF, headers: { "x-transaction-reference": "TRX-1" } })).body.receiptId as string;
+    const second = (await call(receipts(own), { session: "payer", file: PDF, headers: { "x-transaction-reference": "TRX-1" } })).body.receiptId as string;
+    const list = `${BASE}/invoices/${own}/receipts`;
+    const review = (id: string) => `${BASE}/receipts/${id}/review`;
+    const confirmation = `${BASE}/invoices/${own}/confirmation`;
+
+    // Not configured: closed for everyone.
+    for (const name of NAMES) delete process.env[name];
+    const closed = await call(list, { headers: realm.headers("invoice:view") });
+    assert.deepEqual([closed.status, closed.body?.code], [503, "ADMIN_COMMAND_UNCONFIGURED"]);
+    Object.assign(process.env, realm.environment, { CONTRACT_COMMAND_AUDIENCE: aud, CONTRACT_COMMAND_CLIENT_ID: client });
+
+    // No token, a Main session, a token of another audience or client, another or no permission, the Super Admin role stated.
+    const SUPER = { realm_access: { roles: ["super_admin"] } };
+    const market = { aud: "hamsu-marketplace-command" };
+    assert.equal((await call(list)).status, 401);
+    assert.equal((await call(list, { session: "payer" })).status, 401);
+    assert.equal((await call(list, { headers: { authorization: `Bearer ${realm.service(market)}`, "x-admin-operator-token": realm.operator(market), "x-admin-permission": "invoice:view" } })).status, 401);
+    assert.equal((await call(list, { headers: { authorization: `Bearer ${realm.service({ azp: "hamsu-admin-market-command", client_id: "hamsu-admin-market-command" })}`, "x-admin-operator-token": realm.operator(), "x-admin-permission": "invoice:view" } })).status, 403);
+    for (const permission of [undefined, "payment:confirm", "payment:view", "super_admin", "*"]) {
+      const res = await call(list, { headers: realm.headers(permission, SUPER) });
+      assert.deepEqual([res.status, res.body.code], [403, "PERMISSION_KEY_NOT_APPROVED"], String(permission));
+    }
+    for (const permission of [undefined, "invoice:view", "payment:review", "payment_correction:view", "super_admin"]) {
+      for (const [path, json] of [[review(first), { to: "under_review", expectedStatus: "uploaded" }], [confirmation, { requestId: randomUUID(), paidAt: new Date(Date.now() - 60_000).toISOString() }]] as const) {
+        const res = await call(path, { headers: realm.headers(permission, SUPER), json });
+        assert.deepEqual([res.status, res.body.code], [403, "PERMISSION_KEY_NOT_APPROVED"], `${path} ${permission}`);
+      }
+    }
+    assert.deepEqual([await count("payment_receipt_review"), await count("payment_confirmation")], [0, 0]);
+
+    // The reviewer's read: the record with the repeated reference flagged, and the file as a download.
+    const read = await call(list, { headers: realm.headers("invoice:view") });
+    assert.equal(read.status, 200, JSON.stringify(read.body));
+    assert.deepEqual(read.body.receipts.map((r: Record<string, unknown>) => [r.receiptId, r.sameReferenceCount, r.uploaderPartyId, r.contentType, r.sizeBytes]),
+      [[first, 2, payer, "application/pdf", PDF.length], [second, 2, payer, "application/pdf", PDF.length]]);
+    const file = await call(`${BASE}/receipts/${first}/content`, { headers: realm.headers("invoice:view") });
+    assert.deepEqual([file.status, file.bytes.equals(PDF), file.headers.get("content-type"), file.headers.get("x-content-type-options"), file.headers.get("cache-control")],
+      [200, true, "application/pdf", "nosniff", "private, no-store"]);
+    assert.ok(/^attachment; filename="receipt-[0-9a-f]{8}\.pdf"$/.test(file.headers.get("content-disposition") ?? ""));
+    assert.equal((await call(`${BASE}/receipts/${randomUUID()}/content`, { headers: realm.headers("invoice:view") })).status, 404);
+    assert.equal((await call(`${BASE}/receipts/${first}/content`, { headers: realm.headers("payment:confirm") })).status, 403);
+
+    // The review: the operator is the subject of the token; an operator token works once.
+    const once = realm.headers("payment:confirm");
+    const taken = await call(review(first), { headers: once, json: { to: "under_review", expectedStatus: "uploaded", note: "checking the bank statement" } });
+    assert.deepEqual([taken.status, taken.body], [200, { receiptId: first, reviewStatus: "under_review" }]);
+    const replayed = await call(review(first), { headers: once, json: { to: "accepted_for_confirmation", expectedStatus: "under_review" } });
+    assert.deepEqual([replayed.status, replayed.body.code], [409, "OPERATOR_TOKEN_REPLAYED"]);
+    // A rejection states a standard reason for the payer and a note that stays inside.
+    const bad: Array<[Record<string, unknown>, string]> = [
+      [{ to: "rejected", expectedStatus: "under_review", note: "no such transfer" }, "VALIDATION_FAILED"],
+      [{ to: "rejected", expectedStatus: "under_review", note: "no such transfer", reasonCode: "because" }, "VALIDATION_FAILED"],
+      [{ to: "rejected", expectedStatus: "under_review", reasonCode: "payment_not_found" }, "VALIDATION_FAILED"],
+      [{ to: "accepted_for_confirmation", expectedStatus: "under_review", reasonCode: "other" }, "VALIDATION_FAILED"],
+      [{ to: "settled", expectedStatus: "under_review" }, "VALIDATION_FAILED"],
+      [{ to: "rejected", expectedStatus: "uploaded", note: "no such transfer", reasonCode: "payment_not_found" }, "RECEIPT_REVIEW_CHANGED"],
+    ];
+    for (const [json, code] of bad) {
+      assert.equal((await call(review(first), { headers: realm.headers("payment:confirm"), json })).body.code, code, JSON.stringify(json));
+    }
+    const rejected = await call(review(first), { headers: realm.headers("payment:confirm", { actorId: "someone-else" }), json: { to: "rejected", expectedStatus: "under_review", note: "no such transfer in the statement of account 12", reasonCode: "payment_not_found", actorId: "someone-else" } });
+    assert.deepEqual([rejected.status, rejected.body.reviewStatus], [200, "rejected"]);
+    assert.deepEqual(await query("SELECT to_status, actor_id, rejection_reason_code FROM payment_receipt_review ORDER BY reviewed_at, to_status DESC"), [
+      { to_status: "under_review", actor_id: "operator-7", rejection_reason_code: null },
+      { to_status: "rejected", actor_id: "operator-7", rejection_reason_code: "payment_not_found" },
+    ]);
+    assert.equal((await call(review(first), { headers: realm.headers("payment:confirm"), json: { to: "accepted_for_confirmation", expectedStatus: "rejected" } })).body.code, "RECEIPT_REVIEW_FINAL");
+    // The payer reads the standard reason and nothing of the note or the reviewer.
+    const mine = await call(receipts(own), { session: "payer" });
+    assert.deepEqual(mine.body.receipts.map((r: Record<string, unknown>) => [r.receiptId, r.reviewStatus, r.rejectionReason]), [[first, "rejected", "payment_not_found"], [second, "uploaded", null]]);
+    assert.equal(/statement|operator-7|reviewNote/.test(JSON.stringify(mine.body)), false);
+    // Accepting a receipt confirms nothing.
+    assert.equal((await call(review(second), { headers: realm.headers("payment:confirm"), json: { to: "accepted_for_confirmation", expectedStatus: "uploaded" } })).status, 200);
+    assert.deepEqual([await count("payment_confirmation"), await count("outbox_message")], [0, 0]);
+
+    // The confirmation: amount and liable party from the invoice owner, the operator from the token.
+    const requestId = randomUUID();
+    const paidAt = new Date(Date.now() - 60_000).toISOString();
+    assert.equal((await call(confirmation, { headers: realm.headers("payment:confirm"), json: { requestId, paidAt: new Date(Date.now() + 3_600_000).toISOString() } })).body.code, "PAYMENT_DATED_IN_FUTURE");
+    assert.equal((await call(confirmation, { headers: realm.headers("payment:confirm"), json: { requestId: "x", paidAt } })).status, 400);
+    const confirmed = await call(confirmation, { headers: realm.headers("payment:confirm"), json: { requestId, paidAt, actorId: "someone-else", amount: "1", liablePartyId: randomUUID() } });
+    assert.deepEqual([confirmed.status, confirmed.body.invoiceId, confirmed.body.replayed], [200, own, false]);
+    assert.deepEqual(await query("SELECT invoice_id, liable_party_id, amount::text AS amount, currency, confirmed_by_actor_id FROM payment_confirmation"),
+      [{ invoice_id: own, liable_party_id: payer, amount: "1250000", currency: "IRR", confirmed_by_actor_id: "operator-7" }]);
+    const repeat = await call(confirmation, { headers: realm.headers("payment:confirm"), json: { requestId, paidAt } });
+    assert.deepEqual([repeat.status, repeat.body.paymentConfirmationId, repeat.body.replayed], [200, confirmed.body.paymentConfirmationId, true]);
+    assert.equal((await call(confirmation, { headers: realm.headers("payment:confirm"), json: { requestId: randomUUID(), paidAt } })).body.code, "INVOICE_ALREADY_CONFIRMED");
+    // One confirmation and its one event in the outbox; nothing is published by this test.
+    assert.deepEqual([await count("payment_confirmation"), await count("outbox_message"), await count("payment_confirmation_withdrawal")], [1, 1, 0]);
+    // The payer's session reaches no command, and a withdrawal has no route.
+    assert.equal((await call(confirmation, { session: "payer", json: { requestId: randomUUID(), paidAt } })).status, 401);
+    assert.equal((await call(`${confirmation}/withdrawal`, { headers: realm.headers("payment:confirm", SUPER), json: { requestId: randomUUID() } })).status, 404);
+    assert.equal((await call(`/api/v1/payments/invoices/${own}/confirmation`, { session: "payer", json: { requestId: randomUUID(), paidAt } })).status, 404);
+  } finally {
+    for (const [name, value] of saved) {
+      if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    }
+    await stop();
+  }
+});
