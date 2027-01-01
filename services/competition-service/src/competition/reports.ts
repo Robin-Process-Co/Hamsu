@@ -208,10 +208,12 @@ const INVOICE_STATUS = ["issued", "debt_posted", "settled", "voided"] as const;
 const DEBT_STATE = ["outstanding", "overdue", "settled", "cancelled"] as const;
 const UNWITHDRAWN = "NOT EXISTS (SELECT 1 FROM volume_correction v WHERE v.payment_confirmation_id = s.payment_confirmation_id)";
 // An invoice may hold more than one confirmation (volume-ledger.ts keeps a second one). It is one
-// payment of one fee: each invoice counts once, on the day of its first confirmation of the range
-// that is still in force. `$1`, `$2` are the days.
-const CONFIRMED = `(SELECT s.invoice_id, min(s.confirmed_at) AS confirmed_at FROM invoice_settlement s
-  WHERE ${within("s.confirmed_at")} AND ${UNWITHDRAWN} GROUP BY s.invoice_id)`;
+// payment of one fee: each invoice counts once, at its first confirmation that is still in force,
+// taken over all time and only then placed in the range, so that no fee appears in two periods.
+// A withdrawal of that first confirmation moves the invoice to its next one. `$1`, `$2` are the days.
+const CONFIRMED = `(SELECT f.invoice_id, f.confirmed_at FROM (
+    SELECT s.invoice_id, min(s.confirmed_at) AS confirmed_at FROM invoice_settlement s WHERE ${UNWITHDRAWN} GROUP BY s.invoice_id) f
+  WHERE ${within("f.confirmed_at")})`;
 const DEBT_STATE_SQL = `CASE WHEN d.closed_as IS NOT NULL THEN d.closed_as
   WHEN d.due_at IS NOT NULL AND NOT d.restriction_paused AND d.due_at <= clock_timestamp() THEN 'overdue' ELSE 'outstanding' END`;
 
@@ -269,7 +271,7 @@ export async function financeReport(input: Input, clockFn: ClockFn = dbClock) {
     invoicesOpen: figure(open.parties, { count: Number(open.n), feeAmount: money(open.amount), oldestIssuedAt: iso(open.oldest) }),
     /** Invoices with a payment confirmation made in the range that is still in force; each invoice once. */
     paymentsConfirmed: figure(confirmed.parties, { count: Number(confirmed.n), feeAmount: money(confirmed.amount) }),
-    /** Invoices with a payment confirmation withdrawn in the range; each invoice once. No reason and no operator. */
+    /** Invoices with a payment confirmation withdrawn in the range; each invoice once (F-04 and IV-06 count confirmations). No reason and no operator. */
     confirmationsWithdrawn: figure(withdrawn.parties, { count: Number(withdrawn.n), feeAmount: money(withdrawn.amount) }),
     /** Debts of transactions established in the range, by their state as read. */
     debts: debts.map((r) => ({ state: r.state, ...figure(r.parties, { count: Number(r.n), feeAmount: r.amount, withoutInvoice: Number(r.without_invoice) }) })),

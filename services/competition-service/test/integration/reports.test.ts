@@ -184,31 +184,38 @@ test("reports D-357: an invoice with two confirmations is one payment; a withdra
     "SELECT invoice_id, fee_amount_irr::text AS fee FROM invoice WHERE liable_side = 'winning_participant' ORDER BY issued_at, invoice_id");
   assert.equal(invoices.length, 6);
   const total = invoices.reduce((sum, i) => sum + Number(i.fee), 0);
-  const confirmedAt = new Date(END + 2 * HOUR).toISOString();
+  // Each invoice gets two confirmations, on two different Tehran days.
+  const [first, second] = [END + 2 * HOUR, END + 26 * HOUR];
+  const [dayOne, dayTwo] = [tehranDay(first), tehranDay(second)];
+  assert.notEqual(dayOne, dayTwo);
   for (const [i, invoice] of invoices.entries()) {
-    for (const n of [1, 2]) {
-      await query("INSERT INTO invoice_settlement (payment_confirmation_id, invoice_id, confirmed_at, source) VALUES ($1, $2, $3, 'import')", [`pc-${i}-${n}`, invoice.invoice_id, confirmedAt]);
+    for (const [n, ms] of [[1, first], [2, second]]) {
+      await query("INSERT INTO invoice_settlement (payment_confirmation_id, invoice_id, confirmed_at, source) VALUES ($1, $2, $3, 'import')", [`pc-${i}-${n}`, invoice.invoice_id, new Date(ms).toISOString()]);
     }
   }
-  const range = { from: tehranDay(START), to: tehranDay(END + 48 * HOUR), liableSide: "winning_participant" };
-  const confirmed = async () => {
-    const f = await financeReport(range);
-    const days = f.days.filter((d) => d.measure === "paymentsConfirmed");
-    return [f.paymentsConfirmed.count, Number(f.paymentsConfirmed.feeAmount), days.length, days[0]?.count, Number(days[0]?.feeAmount), f.confirmationsWithdrawn.count];
+  const SIDE = { liableSide: "winning_participant" };
+  const paid = async (from: string, to: string) => {
+    const f = await financeReport({ from, to, ...SIDE });
+    return [f.paymentsConfirmed.count, f.days.filter((d) => d.measure === "paymentsConfirmed").map((d) => [d.day, d.count]), f.confirmationsWithdrawn.count];
   };
-  assert.deepEqual(await confirmed(), [6, total, 1, 6, total, 0]);
+  // One payment per invoice, on the day of its first confirmation: no fee appears in two periods.
+  assert.deepEqual([await paid(dayOne, dayOne), await paid(dayTwo, dayTwo), await paid(dayOne, dayTwo)],
+    [[6, [[dayOne, 6]], 0], [0, [], 0], [6, [[dayOne, 6]], 0]]);
+  assert.equal(Number((await financeReport({ from: dayOne, to: dayTwo, ...SIDE })).paymentsConfirmed.feeAmount), total);
 
-  const withdraw = (confirmation: string) => query(
+  const withdraw = (invoice: number, n: number) => query(
     `INSERT INTO volume_correction (correction_id, withdrawal_id, payment_confirmation_id, invoice_id, actor_id, withdrawn_at, confirmation_known, before_state)
-     VALUES ($1, $2, $3, $4, 'operator-1', $5, TRUE, '{}'::jsonb)`, [randomUUID(), `w-${confirmation}`, confirmation, invoices[0].invoice_id, new Date(END + 3 * HOUR).toISOString()]);
-  // One of the two confirmations of the first invoice is withdrawn: the other is in force and the invoice still counts.
-  await withdraw("pc-0-1");
-  assert.deepEqual(await confirmed(), [6, total, 1, 6, total, "<5"]);
-  // Both withdrawn: five invoices are left, and the withdrawn invoice is one, not two.
-  await withdraw("pc-0-2");
-  const rest = total - Number(invoices[0].fee);
-  assert.deepEqual(await confirmed(), [5, rest, 1, 5, rest, "<5"]);
-  assert.equal((await financeReport(range)).confirmationsWithdrawn.feeAmount, "hidden");
+     VALUES ($1, $2, $3, $4, 'operator-1', $5, TRUE, '{}'::jsonb)`, [randomUUID(), `w-${invoice}-${n}`, `pc-${invoice}-${n}`, invoices[invoice].invoice_id, new Date(second + HOUR).toISOString()]);
+  // The first confirmation of five invoices is withdrawn: each still has one in force and moves to its day.
+  for (const i of [0, 1, 2, 3, 4]) await withdraw(i, 1);
+  assert.deepEqual([await paid(dayOne, dayOne), await paid(dayTwo, dayTwo), await paid(dayOne, dayTwo)],
+    [["<5", [[dayOne, "<5"]], 0], [5, [[dayTwo, 5]], 5], [6, [[dayOne, "<5"], [dayTwo, 5]], 5]]);
+  // The second confirmation of one of them is withdrawn too: that invoice is paid no more, and it is
+  // still one withdrawn invoice among five, not a sixth.
+  await withdraw(0, 2);
+  const after = await financeReport({ from: dayOne, to: dayTwo, ...SIDE });
+  assert.deepEqual([after.paymentsConfirmed.count, Number(after.paymentsConfirmed.feeAmount), after.confirmationsWithdrawn.count],
+    [5, total - Number(invoices[0].fee), 5]);
 });
 
 test("reports D-357: one party with five records is still a small group; its count reads \"hidden\", never \"<5\"", async () => {

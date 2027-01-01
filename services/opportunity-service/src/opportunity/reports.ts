@@ -2,7 +2,7 @@ import { getPool, query, type Db } from "../infra/db";
 import { badRequest, conflict } from "../infra/errors";
 
 /**
- * Report reads of this service (Decision D-357; figures O-01 to O-10 of
+ * Report reads of this service (Decision D-357; figures O-01 to O-03, O-05 to O-08 and O-10 of
  * `Docs/proposals/kpi-definitions.md`, contract: `Docs/proposals/report-reads.md`).
  *
  * Read only. A figure is an aggregate and a record is listed without the organizer, an account,

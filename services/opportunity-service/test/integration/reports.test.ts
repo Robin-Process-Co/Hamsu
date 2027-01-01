@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { query } from "../../src/infra/db";
 import { DomainError } from "../../src/infra/errors";
-import { cancelByAdmin, onClosedNoWinner, runActivation, runEnd } from "../../src/opportunity/lifecycle";
+import { cancelByAdmin, onClosedNoWinner, onRemainderRequested, runActivation, runEnd } from "../../src/opportunity/lifecycle";
 import { opportunityRecords, opportunityReport, REPORT_MAX_DAYS } from "../../src/opportunity/reports";
 import { approveOpportunity } from "../../src/opportunity/review";
 import { ACTIVATE_JOB, END_JOB } from "../../src/opportunity/store";
 import { test } from "../harness";
-import { actor, DEFAULT_CONFIG, envelope, forceEndNow, lease, pendingOpportunity, resetDb, setConfig, shiftSchedule, state } from "./helpers";
+import { actor, count, DEFAULT_CONFIG, envelope, forceEndNow, lease, pendingOpportunity, resetDb, setConfig, shiftSchedule, state } from "./helpers";
 
 // Decision D-357 (Docs/proposals/report-reads.md). Synthetic data only. The report functions are
 // called directly: their routes refuse every request while the permission names are only proposed.
@@ -75,4 +75,22 @@ test("reports D-357: competitions started with their offered quantity, closures 
     await code(opportunityReport({ from: "2026-03-02", to: "2026-03-01" })), await code(opportunityReport({ from: "0000-01-01", to: "0000-01-02" })),
     await code(opportunityRecords({ ...range, state: "Unknown" }, false)), await code(opportunityRecords({ ...range, limit: "0" }, false)), await code(opportunityReport({ ...range, categoryId: "x" })),
   ], ["ok", "REPORT_RANGE_INVALID", "REPORT_RANGE_INVALID", "REPORT_RANGE_REQUIRED", "REPORT_RANGE_INVALID", "REPORT_RANGE_REQUIRED", "REPORT_FILTER_INVALID", "REPORT_FILTER_INVALID", "REPORT_FILTER_INVALID"]);
+});
+
+test("reports D-357: remainder opportunities are shown apart in the changes of state and are left out of the daily figures", async () => {
+  await resetDb();
+  await setConfig({ ...DEFAULT_CONFIG, "remainder.start_delay_minutes": 60 });
+  const range = { from: tehran(Date.now() - DAY), to: tehran(Date.now() + DAY) };
+  // Five organizers start a competition; each gets a remainder opportunity, published directly.
+  for (let i = 0; i < 5; i++) {
+    const id = await pendingOpportunity(actor(), { automaticExtensionEnabled: true });
+    await approveOpportunity(id, "approver-1", null);
+    await shiftSchedule(id, -1000, 3_600_000);
+    await runActivation(await lease(ACTIVATE_JOB, id), "w1");
+    await onRemainderRequested(envelope("competition.remainder_requested", { opportunity_id: id, remaining_quantity: "40" }));
+  }
+  assert.equal(await count("opportunity WHERE is_remainder"), 5);
+  const report = await opportunityReport(range);
+  assert.deepEqual(report.stateChanges.filter((c) => c.toState === "Published").map((c) => [c.remainder, c.count]), [[false, 5], [true, 5]]);
+  assert.equal(report.days.filter((d) => d.toState === "Published").reduce((n, d) => n + Number(d.count), 0), 5);
 });
