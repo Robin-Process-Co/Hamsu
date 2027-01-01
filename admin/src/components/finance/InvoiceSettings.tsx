@@ -28,14 +28,21 @@ const CHANGED_CODES: ReadonlyArray<string | null> = ["FEE_ACCOUNT_TEXT_CHANGED",
 
 /**
  * The version in force when the draft began. Another read, for example after a different text was saved, does not
- * replace it, or a colleague's text would be overwritten without a word. Only a reported conflict does.
+ * replace it, or a colleague's text would be overwritten without a word. After a reported conflict the draft goes on
+ * from the one version that was read then, and not from any later one.
  */
 function useDraftVersion(current: number | null, edited: boolean) {
   const began = useRef<number | null | undefined>(undefined);
-  useEffect(() => { if (!edited) began.current = undefined; });
+  const conflict = useRef(false);
+  useEffect(() => {
+    if (!edited) began.current = undefined;
+    else if (conflict.current && current !== began.current) began.current = current;
+    else return;
+    conflict.current = false;
+  });
   return {
     begin: () => { if (began.current === undefined) began.current = current; },
-    forget: () => { began.current = undefined; },
+    refused: () => { conflict.current = true; },
     expected: () => (began.current === undefined ? current : began.current),
   };
 }
@@ -158,7 +165,7 @@ function AccountBody({ data, reload, onEdited }: { data: AccountText; reload: ()
   const text = typed ?? inForce ?? "";
   const edited = typed !== null && plainText(typed) !== (inForce ?? "");
   const version = useDraftVersion(data.inForce?.versionNo ?? null, edited);
-  const { busy, error, notice, send } = useSetting(reload, version.forget);
+  const { busy, error, notice, send } = useSetting(reload, version.refused);
   const problems = checked ? accountProblems({ text, invented }) : {};
   useKeepsTypedText(edited);
   useEffect(() => onEdited("account", edited), [onEdited, edited]);
@@ -240,7 +247,7 @@ function ReasonBody({ item, reload, onEdited }: { item: ReasonText; reload: () =
   const form = { ...inForce, ...typed };
   const edited = LANGUAGES.some(({ id }) => plainText(form[id]) !== inForce[id]);
   const version = useDraftVersion(item.inForce?.versionNo ?? null, edited);
-  const { busy, error, notice, send } = useSetting(reload, version.forget);
+  const { busy, error, notice, send } = useSetting(reload, version.refused);
   const hidden = LANGUAGES.some(({ id }) => hiddenCharacters(form[id]) !== null);
   const shown = (language: "fa" | "en") => plainText(form[language]) || own[language];
   useKeepsTypedText(edited);

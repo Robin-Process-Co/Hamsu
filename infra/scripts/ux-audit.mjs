@@ -2227,7 +2227,7 @@ const invoiceSettings = (tab, stop) => async (page) => {
   check((await typed.inputValue()) === "تصویر رسید واضح نیست.", "the typed text kept");
   await button("ثبت متن").click();
   await asked("The receipt is not readable.");
-  check(sent.length === 0, "nothing sent before the question");
+  check(sent.length === (stop === "overtaken" ? 1 : 0), "nothing of this reason sent before the question");
   if (stop === "question") return;
   if (stop === "overtaken") {
     const first = panel.locator('[data-code="unreadable"]');
