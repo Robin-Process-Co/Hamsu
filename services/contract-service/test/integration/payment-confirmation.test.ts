@@ -552,3 +552,46 @@ test("D-362: where only test accounts may act, a payment is confirmed only for a
     if (environment === undefined) delete process.env.HAMSU_APP_ENV; else process.env.HAMSU_APP_ENV = environment;
   }
 });
+
+test("D-362: where only test accounts may act, a confirmation is withdrawn only for a party identity reports as a listed test account now", async () => {
+  await fresh();
+  const { setPartyTestStandingPort } = await import("../../src/infra/party-test-standing-port");
+  const environment = process.env.HAMSU_APP_ENV;
+  const asked: string[] = [];
+  let answer: boolean | "down" = true;
+  setPartyTestStandingPort({
+    async isTestParty(partyId) {
+      asked.push(partyId);
+      if (answer === "down") throw new Error("identity is down");
+      return answer;
+    },
+  });
+  try {
+    process.env.HAMSU_APP_ENV = "stage";
+    const inv = invoice();
+    const confirmed = await confirmPayment(command(inv.invoiceId), at(NOW));
+    const before = [await count("payment_confirmation_withdrawal"), await count("outbox_message")];
+    asked.length = 0;
+    const cmd = withdrawal(confirmed.paymentConfirmationId);
+    for (const name of ["stage", undefined, "other"]) {
+      if (name === undefined) delete process.env.HAMSU_APP_ENV; else process.env.HAMSU_APP_ENV = name;
+      answer = false;
+      assert.equal(await code(withdrawPaymentConfirmation(cmd, at(NOW + 1000))), "SYNTHETIC_ACCOUNT_REQUIRED", String(name));
+      answer = "down";
+      assert.equal(await code(withdrawPaymentConfirmation(cmd, at(NOW + 1000))), "SYNTHETIC_STANDING_UNAVAILABLE", String(name));
+    }
+    assert.deepEqual([await count("payment_confirmation_withdrawal"), await count("outbox_message")], before);
+    // The party asked about is the one stored with the confirmation.
+    assert.deepEqual([...new Set(asked)], [inv.liablePartyId]);
+    process.env.HAMSU_APP_ENV = "stage";
+    answer = true;
+    assert.equal((await withdrawPaymentConfirmation(cmd, at(NOW + 1000))).replayed, false);
+    // A repeat answers the first result, whatever the standing is by then.
+    answer = false;
+    assert.equal((await withdrawPaymentConfirmation(cmd, at(NOW + 2000))).replayed, true);
+    assert.equal(await count("payment_confirmation_withdrawal"), before[0] + 1);
+  } finally {
+    setPartyTestStandingPort(null);
+    if (environment === undefined) delete process.env.HAMSU_APP_ENV; else process.env.HAMSU_APP_ENV = environment;
+  }
+});

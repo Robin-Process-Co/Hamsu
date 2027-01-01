@@ -36,6 +36,7 @@ Who asks is the session's account and the party identity reports for it at that 
 | 401 `UNAUTHORIZED` | No valid session |
 | 403 `CSRF_TOKEN_INVALID` | |
 | 403 `SYNTHETIC_ACCOUNT_REQUIRED` | Only listed test accounts may act here (D-362) and the payer's account is not one now. Asked after the ownership, so it discloses no invoice of another party. The list then says `upload.open` false with `not_available` |
+| 403 `SYNTHETIC_ACCOUNT_REQUIRED`, 503 `SYNTHETIC_STANDING_UNAVAILABLE` (Admin review and confirmation) | Where only listed test accounts may act (D-362): the party that sent the receipt, or the liable party of the invoice, is not a listed test account now, or identity cannot be read. Decided after the operator token was used, so a retry needs a new operator token |
 | 404 `NOT_FOUND` | Unknown invoice, invoice of another party, account that acts for no party; no difference |
 | 409 `INVOICE_NOT_OPEN` | The invoice is settled or voided |
 | 409 `RECEIPT_LIMIT_REACHED` | The invoice has 20 receipts |

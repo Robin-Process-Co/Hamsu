@@ -1,15 +1,11 @@
 import { Body, Controller, Get, Headers, HttpCode, Param, Post, Query } from "@nestjs/common";
-import { requireTestParties } from "../infra/party-test-standing-port";
 import { ApiBearerAuth, ApiHeader, ApiOperation, ApiTags } from "@nestjs/swagger";
-import { exitOffer } from "../competition/offers";
+import { invalidateOffer } from "../competition/offer-invalidation";
 import { monitorCompetition, monitorCompetitions } from "../competition/queries";
-import { dbClock, loadCompetition, lockCompetition } from "../competition/store";
 import { headerValue as one, type HeaderBag } from "@hamsu/shared";
 import { authorizeCommand } from "../infra/admin-command";
-import { query, withTransaction } from "../infra/db";
-import { conflict, notFound, requireUuid } from "../infra/errors";
+import { requireUuid } from "../infra/errors";
 import { InvalidateOfferDto } from "./dto";
-
 
 /**
  * Internal Admin commands for competitions. The `/internal/marketplace` prefix is not a
@@ -42,6 +38,7 @@ export class InternalCompetitionsController {
   @HttpCode(200)
   @ApiOperation({
     summary: "Exceptional invalidation with reason and calculation impact (fail-closed: permission key OPEN)",
+    description: "403 SYNTHETIC_ACCOUNT_REQUIRED where only listed test accounts may act (D-362) and a party of this command is not one now; 503 SYNTHETIC_STANDING_UNAVAILABLE when identity cannot be read. Both come after the operator token was used: a retry needs a new one.",
   })
   async invalidate(
     @Headers() headers: HeaderBag,
@@ -50,35 +47,6 @@ export class InternalCompetitionsController {
     @Body() body: InvalidateOfferDto,
   ) {
     const { operatorId } = await authorizeCommand(headers, "offer.invalidate", "sensitive");
-    const opportunityId = requireUuid(id, "id");
-    requireUuid(offerId, "offerId");
-    // D-362: where only test accounts may act, an offer is invalidated only when identity reports its party and
-    // the organizer as listed test accounts now. Asked before the competition is locked; neither party ever changes.
-    const parties = await query<{ participant_party_id: string; organizer_party_id: string }>(
-      `SELECT o.participant_party_id, c.organizer_party_id FROM offer o JOIN competition_opportunity c ON c.opportunity_id = o.opportunity_id
-        WHERE o.offer_id = $1 AND o.opportunity_id = $2`,
-      [offerId, opportunityId],
-    );
-    if (parties[0]) await requireTestParties([parties[0].participant_party_id, parties[0].organizer_party_id]);
-    return withTransaction(async (db) => {
-      if (!(await lockCompetition(db, opportunityId))) throw notFound("Competition not found");
-      const competition = (await loadCompetition(db, opportunityId))!;
-      const rows = await query<{ participant_party_id: string; status: string }>(
-        "SELECT participant_party_id, status FROM offer WHERE offer_id = $1 AND opportunity_id = $2",
-        [offerId, opportunityId],
-        db,
-      );
-      if (!rows[0]) throw notFound("Offer not found");
-      if (rows[0].status !== "active") throw conflict("OFFER_NOT_ACTIVE", "The offer is no longer in the competition");
-      // After the end the closed ranking is evidence; changing it needs the post-selection procedure (§15.3).
-      if (competition.phase !== "open") throw conflict("COMPETITION_NOT_OPEN", "The competition is not open");
-      const clock = await dbClock(db);
-      await exitOffer(
-        db, competition, offerId, rows[0].participant_party_id, "invalidated",
-        JSON.stringify({ reason: body.reason, calculation_impact: body.calculationImpact }),
-        `admin:${operatorId}`, clock, one(headers, "x-request-id") ?? null,
-      );
-      return { status: "invalidated", offerId, serverTime: clock.iso };
-    });
+    return invalidateOffer(operatorId, requireUuid(id, "id"), requireUuid(offerId, "offerId"), body, one(headers, "x-request-id") ?? null);
   }
 }

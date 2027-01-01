@@ -309,6 +309,70 @@ test("identity adapter D-362: a test account only when identity says exactly tru
   }
 });
 
+test("party test standing adapter D-362: only an answer of the contract is read; anything else is no answer, never 'listed'", async () => {
+  const { serviceTokens } = await import("../../src/infra/service-token");
+  const { httpPartyTestStandingPort } = await import("../../src/infra/party-test-standing-port");
+  const tokens = serviceTokens as unknown as { get: (scope: string) => Promise<string>; forget: (scope: string) => void };
+  const [get, forget, fetched, url] = [tokens.get, tokens.forget, globalThis.fetch, process.env.IDENTITY_INTERNAL_URL];
+  const party = randomUUID();
+  const listed = { contractVersion: 1, partyId: party, syntheticTest: true };
+  let answer: { status: number; body: unknown } | "down" = { status: 200, body: listed };
+  const seen: Array<[string, string | null]> = [];
+  const forgotten: string[] = [];
+  const unreadable = /cannot be read/;
+  try {
+    tokens.get = async (scope) => `token-for-${scope}`;
+    tokens.forget = (scope) => void forgotten.push(scope);
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      seen.push([String(input), new Headers(init?.headers).get("authorization")]);
+      if (answer === "down") throw new Error("connection refused");
+      return new Response(typeof answer.body === "string" ? answer.body : JSON.stringify(answer.body), { status: answer.status, headers: { "content-type": "application/json" } });
+    }) as typeof fetch;
+    // No address of identity: no answer, and no call.
+    delete process.env.IDENTITY_INTERNAL_URL;
+    await assert.rejects(httpPartyTestStandingPort.isTestParty(party), unreadable);
+    assert.equal(seen.length, 0);
+    process.env.IDENTITY_INTERNAL_URL = "http://identity.invalid";
+    assert.equal(await httpPartyTestStandingPort.isTestParty(party), true);
+    assert.deepEqual(seen, [[`http://identity.invalid/internal/identity/party-test-standing/${party}`, "Bearer token-for-hamsu-participation-read"]]);
+    // Identity answers the id in lower case whatever the caller wrote.
+    assert.equal(await httpPartyTestStandingPort.isTestParty(party.toUpperCase()), true);
+    answer = { status: 200, body: { ...listed, syntheticTest: false } };
+    assert.equal(await httpPartyTestStandingPort.isTestParty(party), false);
+    const noAnswers: Array<{ status: number; body: unknown } | "down"> = [
+      "down",
+      // Another status, also with a body that would be an answer.
+      { status: 404, body: listed }, { status: 403, body: listed }, { status: 500, body: listed }, { status: 503, body: listed }, { status: 201, body: listed },
+      // Not the contract.
+      { status: 200, body: "not json" }, { status: 200, body: "null" }, { status: 200, body: {} },
+      { status: 200, body: { ...listed, contractVersion: 2 } }, { status: 200, body: { ...listed, contractVersion: "1" } }, { status: 200, body: { partyId: party, syntheticTest: true } },
+      { status: 200, body: { ...listed, partyId: randomUUID() } }, { status: 200, body: { ...listed, partyId: 7 } }, { status: 200, body: { contractVersion: 1, syntheticTest: true } },
+      // No exact boolean.
+      { status: 200, body: { contractVersion: 1, partyId: party } }, { status: 200, body: { ...listed, syntheticTest: "true" } },
+      { status: 200, body: { ...listed, syntheticTest: 1 } }, { status: 200, body: { ...listed, syntheticTest: null } },
+    ];
+    for (const next of noAnswers) {
+      answer = next;
+      await assert.rejects(httpPartyTestStandingPort.isTestParty(party), unreadable, JSON.stringify(next));
+    }
+    assert.deepEqual(forgotten, []);
+    // 401: no answer, and the token is forgotten so that the next call asks for a new one.
+    answer = { status: 401, body: listed };
+    await assert.rejects(httpPartyTestStandingPort.isTestParty(party), unreadable);
+    assert.deepEqual(forgotten, ["hamsu-participation-read"]);
+    // No token: no answer, and identity is not called.
+    const calls = seen.length;
+    tokens.get = async () => { throw new Error("no token"); };
+    await assert.rejects(httpPartyTestStandingPort.isTestParty(party), unreadable);
+    assert.equal(seen.length, calls);
+  } finally {
+    tokens.get = get;
+    tokens.forget = forget;
+    globalThis.fetch = fetched;
+    if (url === undefined) delete process.env.IDENTITY_INTERNAL_URL; else process.env.IDENTITY_INTERNAL_URL = url;
+  }
+});
+
 test("receipt routes: the Admin commands need both tokens of their own audience and the exact permission; review and confirmation record the operator of the token", async () => {
   await fresh();
   await start();

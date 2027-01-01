@@ -280,6 +280,8 @@ export async function withdrawPaymentConfirmation(input: WithdrawConfirmationInp
   );
   const confirmation = confirmations[0];
   if (!confirmation) throw notFound("Payment confirmation not found");
+  // D-362: the same gate as the confirmation it withdraws. A repeat of a finished withdrawal was answered above.
+  await requireTestParty(confirmation.liable_party_id);
   if (confirmation.status !== "succeeded") throw conflict("CONFIRMATION_NOT_WITHDRAWABLE", "Only a successful confirmation can be withdrawn");
 
   const withdrawalId = randomUUID();

@@ -73,6 +73,8 @@ export class InternalPaymentsController {
 
   @Post("receipts/:receiptId/review")
   @HttpCode(200)
+  @ApiResponse({ status: 403, description: "SYNTHETIC_ACCOUNT_REQUIRED: only listed test accounts may act here (D-362) and the party that sent the receipt is not one now. The operator token was used: a retry needs a new one." })
+  @ApiResponse({ status: 503, description: "SYNTHETIC_STANDING_UNAVAILABLE: identity could not be read. The operator token was used: a retry needs a new one." })
   @ApiOperation({ operationId: "reviewReceipt", summary: "Move the review of a receipt (payment:confirm)", description: "Audience: internal (hamsu-contract-command); needs a new operator token. Body: { to: under_review | accepted_for_confirmation | rejected, expectedStatus, note?, reasonCode? }. A rejection needs a note (internal, never shown) and a reasonCode from the proposed standard list (shown to the payer). 409 RECEIPT_REVIEW_CHANGED or RECEIPT_REVIEW_FINAL. Accepting a receipt confirms nothing." })
   async review(@Headers() headers: HeaderBag, @Param("receiptId") receiptId: string, @Body() body: unknown) {
     const id = requireUuid(receiptId, "receiptId");
