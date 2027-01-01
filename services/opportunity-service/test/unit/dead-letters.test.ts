@@ -14,36 +14,36 @@ const held = (eventType: string | null, change: Partial<HeldDeadLetter["letter"]
 };
 const refusal = (item: HeldDeadLetter, others: HeldDeadLetter[] = []) => replayRefusal(item, [item, ...others], REPLAY_RULES);
 
-test("dead letters D-208: only the listed types are replayed; a financial event, an unknown type and every other handled type are refused", () => {
+test("dead letters D-208: only the listed types are replayed; a financial event, an unknown type and every other handled type are refused", async () => {
   const allowed = ["competition.allocation_started", "competition.closed_no_winner", "competition.closed_allocated"];
   assert.deepEqual(Object.keys(REPLAY_RULES).sort(), [...allowed].sort());
-  for (const type of allowed) assert.equal(refusal(held(type)), null, type);
+  for (const type of allowed) assert.equal(await refusal(held(type)), null, type);
   for (const type of [
     "payment.confirmed", "payment.withdrawn", "payment.rejected", "invoice.issued", "invoice.settled", "settlement.completed", "fee.invoice_created",
     "fee.settlement_deferred", "fee_debt.changed", "identity.fee_debt_changed", "refund.requested", "receipt.accepted", "allocation.established",
     "allocation.finalized", "allocation.released", "contract.rejection_reason_text_changed", "party.volume.credited",
   ]) {
     assert.equal(isFinancialEvent(type), true, type);
-    assert.equal(refusal(held(type)), "DEAD_LETTER_FINANCIAL", type);
+    assert.equal(await refusal(held(type)), "DEAD_LETTER_FINANCIAL", type);
     // A list that names one by mistake opens nothing.
     const item = held(type);
-    assert.equal(replayRefusal(item, [item], { [type]: () => null }), "DEAD_LETTER_FINANCIAL", type);
+    assert.equal(await replayRefusal(item, [item], { [type]: () => null }), "DEAD_LETTER_FINANCIAL", type);
   }
   for (const type of ["competition.remainder_requested", "config.published", "opportunity.published", "something.new", "constructor", "__proto__.x", "competition.closed"]) {
-    assert.equal(refusal(held(type)), "DEAD_LETTER_NOT_ALLOWED", type);
+    assert.equal(await refusal(held(type)), "DEAD_LETTER_NOT_ALLOWED", type);
   }
   // Every type this consumer handles has an answer, so a new handler is not replayed until it is listed.
-  for (const type of Object.keys(EVENT_HANDLERS)) assert.equal(refusal(held(type)) === null, allowed.includes(type), type);
+  for (const type of Object.keys(EVENT_HANDLERS)) assert.equal((await refusal(held(type))) === null, allowed.includes(type), type);
 });
 
-test("dead letters D-208: a message that is no readable event, or names another record than its handler would change, is refused; so is one id with two contents", () => {
+test("dead letters D-208: a message that is no readable event, or names another record than its handler would change, is refused; so is one id with two contents", async () => {
   const type = "competition.closed_allocated";
-  for (const field of ["eventId", "eventType", "aggregateId", "eventTime"] as const) assert.equal(refusal(held(type, { [field]: null })), "DEAD_LETTER_UNREADABLE", field);
-  assert.equal(refusal({ ...held(type), event: null }), "DEAD_LETTER_UNREADABLE");
-  for (const payload of [null, "x", {}, { opportunity_id: randomUUID() }, { opportunity_id: 1 }]) assert.equal(refusal(held(type, {}, payload)), "DEAD_LETTER_UNREADABLE", JSON.stringify(payload));
+  for (const field of ["eventId", "eventType", "aggregateId", "eventTime"] as const) assert.equal(await refusal(held(type, { [field]: null })), "DEAD_LETTER_UNREADABLE", field);
+  assert.equal(await refusal({ ...held(type), event: null }), "DEAD_LETTER_UNREADABLE");
+  for (const payload of [null, "x", {}, { opportunity_id: randomUUID() }, { opportunity_id: 1 }]) assert.equal(await refusal(held(type, {}, payload)), "DEAD_LETTER_UNREADABLE", JSON.stringify(payload));
   const item = held(type);
-  assert.equal(refusal(item, [{ ...item }]), null, "an equal copy is the same event");
-  assert.equal(refusal(item, [{ ...item, letter: { ...item.letter, sha256: "b".repeat(64) } }]), "DEAD_LETTER_AMBIGUOUS");
+  assert.equal(await refusal(item, [{ ...item }]), null, "an equal copy is the same event");
+  assert.equal(await refusal(item, [{ ...item, letter: { ...item.letter, sha256: "b".repeat(64) } }]), "DEAD_LETTER_AMBIGUOUS");
 });
 
 test("dead letters: the replay is open on Stage only, with the exact word and beside a consumer; another setting stops the start", () => {

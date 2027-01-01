@@ -45,7 +45,7 @@ export class InternalDeadLettersController {
   @Get()
   @ApiOperation({
     summary: "The dead letters in their order, without their content (Super Admin)",
-    description: "{ queue, readAt, letters: [{ eventId, eventType, aggregateId, eventTime, deadAt, deadReason, sha256, copies, refusal }] }. `refusal` is null or DEAD_LETTER_UNREADABLE, _FINANCIAL, _NOT_ALLOWED, _AMBIGUOUS, _ORDER. 409 DEAD_LETTER_REPLAY_CLOSED, DEAD_LETTERS_BUSY, DEAD_LETTERS_TOO_MANY, DEAD_LETTER_QUEUE_ABSENT; 503 DEAD_LETTERS_UNAVAILABLE.",
+    description: "{ queue, readAt, letters: [{ eventId, eventType, aggregateId, eventTime, deadAt, deadReason, sha256, copies, refusal }] }. `refusal` is null or DEAD_LETTER_UNREADABLE, _FINANCIAL, _NOT_ALLOWED, _AMBIGUOUS, _ORDER, _TOO_LATE. 409 DEAD_LETTER_REPLAY_CLOSED, DEAD_LETTERS_BUSY, DEAD_LETTERS_TOO_MANY, DEAD_LETTER_QUEUE_ABSENT; 503 DEAD_LETTERS_UNAVAILABLE.",
   })
   async list(@Headers() headers: HeaderBag) {
     await authorizeSuperAdminCommand(headers, "dead_letter.read", "read");

@@ -33,6 +33,7 @@ services:
     <<: *one-copy
     environment:
       HAMSU_APP_ENV: production
+      DEAD_LETTER_REPLAY_ENABLED: "false" # Stage only
   contract-service:
     <<: *one-copy
     environment:

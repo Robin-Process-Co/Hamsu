@@ -71,6 +71,7 @@ values.pop(name) if len(sys.argv) < 4 else values.update({name: sys.argv[3]}); p
 # The switches for stage alone: the word that opens each there is refused in production, any other on both.
 for entry in identity-service:SYNTHETIC_PARTICIPATION_ENABLED=true identity-service:FEE_DEBT_SYNC_ENABLED=comparison \
   opportunity-service:STAGE_OPPORTUNITY_REVIEW_ENABLED=true admin-panel:STAGE_OPPORTUNITY_REVIEW_ENABLED=true opportunity-service:DEAD_LETTER_REPLAY_ENABLED=true \
+  competition-service:DEAD_LETTER_REPLAY_ENABLED=true \
   identity-service:RESULT_CONFIRMATION_SMS_ENABLED=true notification-service:NOTIFICATION_RESULT_CONFIRMATION_SMS_ENABLED=true; do
   switch=${entry%=*} word=${entry#*=} name=${entry#*:}; name=${name%=*}
   pass "$switch opened on stage" setting stage "$switch" "$word"
@@ -108,7 +109,7 @@ import json, sys
 plain, host = ([json.load(open(path))["services"][name]["environment"][key] for name, key in
                 (("identity-service", "SYNTHETIC_PARTICIPATION_ENABLED"), ("identity-service", "FEE_DEBT_SYNC_ENABLED"),
                  ("opportunity-service", "STAGE_OPPORTUNITY_REVIEW_ENABLED"), ("admin-panel", "STAGE_OPPORTUNITY_REVIEW_ENABLED"),
-                 ("opportunity-service", "DEAD_LETTER_REPLAY_ENABLED"),
+                 ("opportunity-service", "DEAD_LETTER_REPLAY_ENABLED"), ("competition-service", "DEAD_LETTER_REPLAY_ENABLED"),
                  ("opportunity-service", "EVENT_DEDUP_TTL_SECONDS"), ("competition-service", "EVENT_DEDUP_TTL_SECONDS"))] for path in sys.argv[1:3])
 assert plain == host
 assert sys.argv[3] != "dev" or set(plain) == {"false", ""}' "$DIR/plain.json" "$DIR/host.json" "$target"

@@ -215,8 +215,9 @@ test("dead letters, real broker: a refusing handler leaves the message, a failur
     let handler: () => Promise<void> = async () => undefined;
     let once = async (_: string, event: Envelope, run: (event: Envelope) => Promise<void>) => { await run(event); return true; };
     let busy = false;
+    let rule: () => ReturnType<ReplayRule> = () => null;
     const replay = deadLetterReplay<Envelope>({
-      queue: INBOX, access: brokerAccess, rules: { "test.replayed": allowed, "test.unhandled": allowed }, handlers: { "test.replayed": () => handler() },
+      queue: INBOX, access: brokerAccess, rules: { "test.replayed": () => rule(), "test.unhandled": allowed }, handlers: { "test.replayed": () => handler() },
       once: (...given) => once(...given), query: (sql, params) => query(sql, params) as Promise<never[]>,
       alone: async (work) => (busy ? null : { value: await work() }),
     });
@@ -261,6 +262,17 @@ test("dead letters, real broker: a refusing handler leaves the message, a failur
     const [sha256] = await queue.put(unhandled);
     const none = await replay.request("sa", { eventId: unhandled.event_id, sha256, reason: REASON });
     assert.deepEqual([await code(replay.confirm("sa", none.commandId)), await outcome(none.commandId)], ["DEAD_LETTER_NOT_ALLOWED", ["requested", false]]);
+    await settled(4);
+
+    // A rule may read a database: its answer is waited for, asked again at the confirmation, and its failure begins nothing.
+    const ruled = await asked();
+    rule = async () => "DEAD_LETTER_TOO_LATE";
+    assert.deepEqual([await code(replay.confirm("sa", ruled)), await outcome(ruled)], ["DEAD_LETTER_TOO_LATE", ["requested", false]]);
+    assert.equal((await replay.list()).letters.filter((letter) => letter.refusal === "DEAD_LETTER_TOO_LATE").length, 4);
+    rule = async () => { throw new Error("database"); };
+    assert.deepEqual([await code(replay.confirm("sa", ruled)), await outcome(ruled)], ["database", ["requested", false]]);
+    rule = async () => null;
+    assert.deepEqual([await code(replay.confirm("sa", ruled)), await outcome(ruled)], ["ok", ["applied", true]]);
     await settled(4);
 
     busy = true;

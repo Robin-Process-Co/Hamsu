@@ -19,10 +19,14 @@ export type ReplayRefusal =
   | "DEAD_LETTER_FINANCIAL"
   | "DEAD_LETTER_NOT_ALLOWED"
   | "DEAD_LETTER_AMBIGUOUS"
-  | "DEAD_LETTER_ORDER";
+  | "DEAD_LETTER_ORDER"
+  | "DEAD_LETTER_TOO_LATE";
 
-/** One allowed event type: null when this letter may be replayed now, beside the others in the queue. */
-export type ReplayRule = (item: HeldDeadLetter, all: readonly HeldDeadLetter[]) => ReplayRefusal | null;
+/**
+ * One allowed event type: null when this letter may be replayed now, beside the others in the queue. It may read the
+ * service's own database. One that fails refuses nothing and allows nothing: the whole command fails before its start.
+ */
+export type ReplayRule = (item: HeldDeadLetter, all: readonly HeldDeadLetter[]) => ReplayRefusal | null | Promise<ReplayRefusal | null>;
 
 /** Payment, invoice, settlement, fee, fee debt, refund, receipt, and the allocation that stands for a transaction. */
 const FINANCIAL = /(^|[._])(payments?|invoices?|settlements?|fees?|debts?|refunds?|receipts?|allocations?|ledger|volume|contracts?)([._]|$)/;
@@ -37,7 +41,7 @@ export function isFinancialEvent(eventType: string): boolean {
 const sameEvent = (a: DeadLetter, b: DeadLetter) => a.eventId === b.eventId && a.sha256 === b.sha256;
 
 /** Why a letter is not replayed, or null. */
-export function replayRefusal(item: HeldDeadLetter, all: readonly HeldDeadLetter[], rules: Readonly<Record<string, ReplayRule>>): ReplayRefusal | null {
+export async function replayRefusal(item: HeldDeadLetter, all: readonly HeldDeadLetter[], rules: Readonly<Record<string, ReplayRule>>): Promise<ReplayRefusal | null> {
   const { eventId, eventType, aggregateId, eventTime } = item.letter;
   if (!item.event || !eventId || !eventType || !aggregateId || !eventTime) return "DEAD_LETTER_UNREADABLE";
   if (isFinancialEvent(eventType)) return "DEAD_LETTER_FINANCIAL";
@@ -61,7 +65,8 @@ const REFUSAL_TEXT: Record<ReplayRefusal, string> = {
   DEAD_LETTER_FINANCIAL: "An event of a financial transaction is never replayed.",
   DEAD_LETTER_NOT_ALLOWED: "An event of this type is not replayed.",
   DEAD_LETTER_AMBIGUOUS: "The queue holds another message with the same event id and other content. None of them is replayed.",
-  DEAD_LETTER_ORDER: "Another event of the same record has to be replayed first.",
+  DEAD_LETTER_ORDER: "Another event of the same record has to be applied first.",
+  DEAD_LETTER_TOO_LATE: "The time in which this event had a meaning is over. It is not replayed.",
 };
 
 export const REPLAY_CONFIRM_MINUTES = 15;
@@ -163,10 +168,10 @@ export function deadLetterReplay<E>(options: DeadLetterReplayOptions<E>) {
   };
 
   /** The letter a request names, with its equal copies. One that is gone or has other content is not replayed. */
-  function named(all: HeldDeadLetter[], eventId: string, sha256: string): { item: HeldDeadLetter; copies: HeldDeadLetter[] } {
+  async function named(all: HeldDeadLetter[], eventId: string, sha256: string): Promise<{ item: HeldDeadLetter; copies: HeldDeadLetter[] }> {
     const copies = all.filter((other) => other.letter.eventId === eventId && other.letter.sha256 === sha256);
     if (!copies[0]) throw refused("DEAD_LETTER_CHANGED", "This message is no longer in the queue as it was shown. Nothing was changed.");
-    const refusal = replayRefusal(copies[0], all, options.rules);
+    const refusal = await replayRefusal(copies[0], all, options.rules);
     if (refusal) throw refused(refusal, REFUSAL_TEXT[refusal]);
     return { item: copies[0], copies };
   }
@@ -176,12 +181,14 @@ export function deadLetterReplay<E>(options: DeadLetterReplayOptions<E>) {
     async list() {
       const letters = await held(async (all) => {
         const seen = new Set<string>();
-        return all.flatMap((item) => {
+        const shown: Array<DeadLetter & { copies: number; refusal: ReplayRefusal | null }> = [];
+        for (const item of all) {
           const key = `${item.letter.eventId}:${item.letter.sha256}`;
-          if (seen.has(key)) return [];
+          if (seen.has(key)) continue;
           seen.add(key);
-          return [{ ...item.letter, copies: all.filter((other) => sameEvent(other.letter, item.letter)).length, refusal: replayRefusal(item, all, options.rules) }];
-        });
+          shown.push({ ...item.letter, copies: all.filter((other) => sameEvent(other.letter, item.letter)).length, refusal: await replayRefusal(item, all, options.rules) });
+        }
+        return shown;
       });
       return { queue: dlq, readAt: new Date().toISOString(), letters };
     },
@@ -197,7 +204,7 @@ export function deadLetterReplay<E>(options: DeadLetterReplayOptions<E>) {
       if (reason.length < MIN_REASON || reason.length > MAX_REASON) {
         throw new DeadLetterError("REASON_REQUIRED", `A reason of ${MIN_REASON} to ${MAX_REASON} characters is required`, 400);
       }
-      const { letter } = await held(async (all) => named(all, input.eventId.toLowerCase(), input.sha256).item);
+      const { letter } = await held(async (all) => (await named(all, input.eventId.toLowerCase(), input.sha256)).item);
       const [row] = await options.query<{ command_id: string }>(
         `INSERT INTO dead_letter_command (command_id, queue, event_id, event_type, aggregate_id, event_time, message_sha256, reason, requested_by, requested_at)
          VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, clock_timestamp()) RETURNING command_id`,
@@ -218,7 +225,7 @@ export function deadLetterReplay<E>(options: DeadLetterReplayOptions<E>) {
       if (asked.state === "expired") throw refused("DEAD_LETTER_COMMAND_EXPIRED", "The time to confirm is over. Nothing was changed.");
       await held(async (all, remove) => {
         // Looked at again: the queue may have changed since the request.
-        const { item, copies } = named(all, asked.eventId, asked.sha256);
+        const { item, copies } = await named(all, asked.eventId, asked.sha256);
         const event = item.event as unknown as E;
         const handler = options.handlers[asked.eventType];
         if (!handler) throw refused("DEAD_LETTER_NOT_ALLOWED", REFUSAL_TEXT.DEAD_LETTER_NOT_ALLOWED);
