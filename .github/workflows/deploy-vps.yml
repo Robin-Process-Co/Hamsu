@@ -296,8 +296,10 @@ jobs:
           # Short-lived job token, read-only packages scope; used once on the host and never stored.
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GHCR_USER: ${{ github.actor }}
+          # Who may register on the stage host (D-362), separated by commas. Private; empty means nobody.
+          TEST_MAILBOXES: ${{ inputs.target == 'stage' && secrets.REGISTRATION_TEST_MAILBOXES || '' }}
         with:
-          envs: GHCR_TOKEN,GHCR_USER
+          envs: GHCR_TOKEN,GHCR_USER,TEST_MAILBOXES
           # A first release builds every image from nothing, which alone took 20 minutes.
           command_timeout: 50m
           host: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_HOST' || 'VPS_HOST'] }}
@@ -325,6 +327,14 @@ jobs:
             else
               sed -i "s|^HAMSU_DEPLOYED_REVISION=.*|HAMSU_DEPLOYED_REVISION=${HAMSU_DEPLOYED_REVISION}|" .env
             fi
+            # mailboxes:begin
+            if [[ "$(cat var/deploy-target 2>/dev/null)" == stage ]]; then
+              boxes="${TEST_MAILBOXES:-}"; boxes="${boxes//$'\n'/,}"; boxes="${boxes//[[:space:]]/}"
+              [[ "$boxes" =~ ^[A-Za-z0-9@._,+-]*$ ]] || { echo "FAIL: the list of test mailboxes has a character that is not allowed"; exit 1; }
+              sed -i '/^REGISTRATION_TEST_MAILBOXES=/d' .env
+              echo "REGISTRATION_TEST_MAILBOXES=$boxes" >> .env
+            fi
+            # mailboxes:end
             # Development Vault SMTP overlay (authorized). Credential gate stays closed until enable-ready.
             # The files of the environment of this host (runbook 1.1a).
             COMPOSE="$(bash infra/scripts/compose-files.sh)"

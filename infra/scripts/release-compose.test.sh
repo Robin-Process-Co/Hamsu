@@ -57,6 +57,10 @@ for pair in sys.argv[2:]:
     service, name = pair.split(":"); assert c["services"][service]["environment"][name] == "false", name
     c["services"][service]["environment"][name] = "true"
 print(json.dumps(c))' "$DIR/stage.json" "$@" | python3 infra/security/check-release-compose.py stage; }
+unnamed() { python3 -c '
+import json, sys
+c = json.load(open(sys.argv[1])); del c["services"]["identity-service"]["environment"]["HAMSU_APP_ENV"]; print(json.dumps(c))' "$DIR/$1.json" | python3 infra/security/check-release-compose.py "$1"; }
+refused "an identity-service that does not know it is on stage" "identity-service: HAMSU_APP_ENV is not stage" unnamed stage
 RECORD=contract-service:ALLOCATION_RECORD_CONSUMER_ENABLED
 for switch in competition-service:RESULT_CONFIRMATION_ENABLED contract-service:COUNTERPARTY_READ_ENABLED; do
   refused "$switch without the record of the allocation" "${switch#*:} is on without ALLOCATION_RECORD_CONSUMER_ENABLED" switched_on "$switch"
@@ -120,6 +124,8 @@ while read -r name; do
 done < <(sed -nE 's/^  - \$\{([A-Z_]+):\?\}$/\1/p' docker-compose.stage.yml)
 echo "DONE every required name was tried empty"
 changed REDIS_PASSWORD dev-redis-change-me; refused "a published placeholder" "redis: command holds a published placeholder" check stage stage
+{ cat "$DIR/env"; echo REGISTRATION_TEST_MAILBOXES=test-box@example.test,dev_box@example.test; } >"$DIR/changed"; ENV_FILE="$DIR/changed"
+pass "the address of a test mailbox is no placeholder" check stage stage
 changed PUBLIC_APP_URL http://main.example.com; refused "a public address without HTTPS" "PUBLIC_APP_URL is not an HTTPS address" check stage stage
 { cat "$DIR/env"; echo ADMIN_OIDC_ISSUER=https://admin.example.com/realms/hamsu-admin; } >"$DIR/changed"
 refused "a public address for the Admin identity server" "ADMIN_OIDC_ISSUER is not the internal address" check stage stage

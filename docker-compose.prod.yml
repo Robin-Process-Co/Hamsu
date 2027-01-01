@@ -18,6 +18,7 @@ services:
   identity-service:
     <<: *two-copies
     environment:
+      HAMSU_APP_ENV: production
       ACCESS_CODE_SMS_ENABLED: "false"
   opportunity-service: *one-copy
   competition-service: *one-copy
