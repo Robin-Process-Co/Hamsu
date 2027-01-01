@@ -11,5 +11,5 @@ INSERT INTO notification_template (template_key, channel, locale, version, statu
 SELECT 'confirmation.code', 'sms', 'fa-IR',
        1 + (SELECT MAX(version) FROM notification_template
              WHERE template_key = 'confirmation.code' AND channel = 'sms' AND locale = 'fa-IR'),
-       'draft', NULL, E'همسو: کد تأیید نتیجهٔ رقابت: {{code}}\\nاین کد را به کسی ندهید.'
+       'draft', NULL, E'همسو: کد تأیید نتیجهٔ رقابت: {{code}}\nاین کد را به کسی ندهید.'
   FROM untouched;
