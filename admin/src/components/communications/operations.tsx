@@ -66,6 +66,13 @@ export const EVENTS: Record<string, string> = {
   "market.offer_invalidated": "متن: ابطال پیشنهاد",
   "market.competition_no_winner": "متن: رقابت بدون برنده",
   "market.remainder_not_published": "متن: منتشرنشدن باقی‌مانده",
+  "invoice.issued": "متن: صدور صورتحساب",
+  "fee.invoice_issued": "صدور صورتحساب",
+  "payment.confirmed": "متن: تأیید پرداخت",
+  "fee.reminder": "متن: یادآوری پرداخت کارمزد",
+  "fee.overdue": "متن: سررسید گذشتهٔ کارمزد",
+  "payment.withdrawn": "متن: لغو تأیید پرداخت",
+  "fee.invoice_settlement_changed": "تغییر وضعیت پرداخت",
   "opportunity.approved": "تأیید فرصت",
   "opportunity.rejected": "رد فرصت",
   "competition.closed_no_winner": "بسته‌شدن بدون برنده",
@@ -105,6 +112,7 @@ const FAILURES: Record<string, string> = {
   RECIPIENT_NOT_ROUTED: "گیرنده دیگر در مسیر نیست", CONTACT_INACTIVE: "گیرنده غیرفعال است",
   SMS_SENDING_DISABLED: "ارسال پیامک خاموش است", TTL_EXPIRED: "مهلت ارسال گذشته است", INTERRUPTED: "ارسال نیمه‌کاره ماند",
   SMTP_NOT_CONFIGURED: "ایمیل پیکربندی نشده است",
+  RECIPIENT_NOT_AUTHORIZED: "حساب دیگر اختیار این طرف را ندارد", RECIPIENT_LOOKUP_FAILED: "گیرنده خوانده نشد", SMS_NOT_ALLOWED_FOR_ACCOUNT: "ارسال پیامک به این حساب مجاز نیست",
 };
 
 const OPERATIONS: Record<string, string> = { "opportunity.publication": "انتشار فرصت", "competition.activation": "فعال‌سازی رقابت" };

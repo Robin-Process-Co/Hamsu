@@ -421,6 +421,10 @@ The clock is the database server's; the calendar is local to the policy time zon
 | `SUPPORT_DOWNLOAD_SIGNING_KEY_FILE` | file with the key that signs five-minute download links (32+ characters; Vault delivery by Agent1 when attachments are near use) | downloads are refused |
 | `TEMPLATE_PUBLICATION_ENABLED` | activation switch | publication is refused; open on stage only (D-287) |
 | `NOTIFICATION_MARKET_NOTICES_ENABLED` | activation switch | no marketplace consumer and no queue; off in every environment (§ Marketplace notices) |
+| `NOTIFICATION_INVOICE_NOTICES_ENABLED` | activation switch, with the marketplace switch | `fee.invoice_issued` is not bound; off in every environment (§ Issued invoice notice) |
+| `NOTIFICATION_CONFIRMATION_SMS_NOTICES_ENABLED` | activation switch, with the marketplace switch | an announced result is told in the application only |
+| `NOTIFICATION_CONFIRMATION_EMAIL_NOTICES_ENABLED` | activation switch, with the marketplace switch | a recorded transaction is told in the application only |
+| `NOTIFICATION_PAYMENT_NOTICES_ENABLED` | activation switch, with the marketplace switch | `fee.invoice_settlement_changed` is not bound |
 | `SERVICE_TOKEN_URL`, `SERVICE_CLIENT_ID`, `SERVICE_CLIENT_SECRET_FILE` | service identity (D-163) | the recipients of a party cannot be read and the event is retried |
 | `MAGFA_SMS_ENABLED`, `MAGFA_SETTINGS_FILE` | activation switch and settings file | SMS records are not claimed: they stay pending and expire at their TTL |
 | `NOTIFICATION_ACCESS_CODE_SMS_ENABLED` | activation switch of the access-code send | the send answers `unavailable` |
@@ -590,7 +594,8 @@ here; team recipients are the configured contact groups.
 - D-291 is today known from the coordinator; the decision register records it separately.
 - V25 adds drafts for `confirmation.*`: result announced (organizer, winner), other side confirmed, transaction established, winner lapsed, suspended for review, deadline extended; each as SMS and in-app. They are edited and published in the Admin Panel under the two-person rule. No text names a counterparty. An SMS takes no link and two parts at most.
 - Code send (V26): `POST /internal/v1/sms/result-confirmation-code` for identity-service, switch `NOTIFICATION_RESULT_CONFIRMATION_SMS_ENABLED` (absent means off), 6 digits, published `confirmation.code` only; the code is never stored. "accepted" is not delivery and no delivery report is read for codes yet. Its send records are not deleted by retention.
-- Nothing sends the notices yet. Still to come: account SMS notices, verified disruption records. An automatic SMS detection is evidence only and moves no deadline; "accepted" is never reported as delivered; D-291 evidence is not deleted automatically.
+- The announced result is also queued as an SMS to each side (D-291), while `NOTIFICATION_CONFIRMATION_SMS_NOTICES_ENABLED` is `true` (off): published SMS text, the account must still act for the party, verified mobile read at each send, Iranian numbers only. A retry is not withdrawn when that side has meanwhile confirmed. A recorded transaction (N2) also goes by e-mail, while `NOTIFICATION_CONFIRMATION_EMAIL_NOTICES_ENABLED` is `true` (off). The other notices stay in the application. An SMS to an account leaves only when identity-service answers `smsAllowed: true` with the number (test accounts get none). identity-service adds that field in a change of its own, after #415; without it none leaves.
+- Still to come: verified disruption records. An automatic SMS detection is evidence only and moves no deadline; "accepted" is never reported as delivered; D-291 evidence is not deleted automatically.
 
 ## Marketplace notices (PLT-073; built, switched off)
 
@@ -625,3 +630,61 @@ here; team recipients are the configured contact groups.
 - `pending_files` counts the waiting identity and marketplace files. `pending_files_partial` (boolean, schema_version 1, in both events) says that the count may leave files out; an event without it counts as partial. The incident log then says «حداقل». The texts to recipients carry no count.
 - Admin in-app, SMS and e-mail to the groups routed for the disruption (`technical-incidents` by default, members chosen in the Panel). Without a recipient the channel is recorded as failed and the Admin Panel warns.
 - The owner's three texts (V32) are drafts until published (D-352); subjects for in-app and e-mail are proposals. SMS and e-mail sending stay behind their switches. The incident log shows the number of waiting files. No file is released by a recovery notice.
+
+## Issued invoice notice (built, switched off)
+
+`fee.invoice_issued` (competition-service; one event per invoice) tells the
+accounts of `liable_party_id`, in the application and by e-mail, that an invoice
+was issued; one marked `synthetic_test: true` starts with «[آزمایشی]». It names the invoice number only: no amount, no counterparty, no
+deadline, and nothing that reads as paid. Critical (D-080), 24 hours and five
+attempts (D-094).
+
+No address is stored. At each send the account must still act for the party, and
+its verified address is read from identity-service
+(`hamsu-account-contact-read`). An account that no longer acts is cancelled
+(`RECIPIENT_NOT_AUTHORIZED`), an unverified one fails (`CONTACT_UNVERIFIED`).
+
+Texts: the owner approved the default wording of both on 2027-01-01; they are
+edited and published in the Admin Panel (`invoice.issued`, drafts until then).
+
+Needed before it is switched on: both texts published,
+`NOTIFICATION_MARKET_NOTICES_ENABLED`, `NOTIFICATION_EMAIL_ENABLED` for the
+e-mail, and issuance itself, which cannot be enabled today. No event announces a
+voided invoice.
+
+## Payment notices (built, switched off)
+
+`fee.invoice_settlement_changed` tells the liable party (`trading_party_id`):
+settled, `payment.confirmed` in the application; settled no longer,
+`payment.withdrawn` in the application and by e-mail, with the fixed text of
+D-179. No amount, reason or invoice number. The D-179 approval was for the invoice
+view and authorizes no external notification: the e-mail needs the owner's approval
+before it is published. The owner approved the default text of `payment.confirmed`
+on 2027-01-01. Registering a payment receipt publishes no event, so
+nothing can be told about it.
+
+## English drafts of the journey notices
+
+V40 adds `en-US` drafts beside the Persian texts of `confirmation.*` (except the
+code), `invoice.issued` and `payment.*`. The owner approved them as defaults on 2027-01-01. Delivery is still Persian: no recipient language is
+stored (D-230 item 3).
+
+## Fee-payment reminder and overdue texts (drafts only)
+
+V41 adds `fee.reminder` and `fee.overdue` (in-app and e-mail, Persian and
+English); the owner approved them as defaults on 2027-01-01. Nothing sends them. Still open: when a
+reminder is sent (D-033 decides no schedule) and the pause of D-251. The due
+time is on `fee.debt_posted` (`due_at`, empty while paused).
+
+## Editing these texts in the Admin Panel
+
+Title and text of every notice are edited as a draft under message templates
+and published there. `confirmation.code` stays Persian SMS only. Approval of a
+default publishes nothing and switches nothing on; the reminder schedule and
+external sending of `payment.withdrawn` (D-179) stay open.
+
+The result-confirmation code: on 2027-01-01 the owner approved only the test
+text «همسو: کد آزمایشی تأیید: {{code}}» / «این کد را به کسی ندهید.», for the
+test run. The default draft of V42, worded for real use, is not approved and
+stays unpublished until it is. These approvals are recorded as D-363.
+
