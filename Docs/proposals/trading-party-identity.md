@@ -181,7 +181,7 @@ A party may be joined later, so the final party of an id can change. A consumer 
 
 ### 4.3 Fee debts of a party, version 1 (D-289)
 
-`competition-service` holds the fee ledger and publishes the state of each debt. `identity-service` keeps a read model of it and answers from there. Nothing here carries an amount or a name. **The reading side is built and switched off (`FEE_DEBT_SYNC_ENABLED`, a literal `"false"` in Compose). The publishing side is built; it records no debt until the establishment of a transaction is built, and its read answers `svc-identity-service` only.**
+`competition-service` holds the fee ledger and publishes the state of each debt. `identity-service` keeps a read model of it and answers from there. Nothing here carries an amount or a name. **The reading side is built and switched off (`FEE_DEBT_SYNC_ENABLED`, a literal `"false"` in Compose; `"true"` takes the events and compares, `"comparison"` only compares the snapshot, without a consumer or a queue). The publishing side is built; it records no debt until the establishment of a transaction is built, and its read answers `svc-identity-service` only.**
 
 **Events**, on the exchange `hamsu.domain`, routing key equal to the event name, in the envelope of `architecture.md` §3.3:
 

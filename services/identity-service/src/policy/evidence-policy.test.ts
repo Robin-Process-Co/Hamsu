@@ -107,6 +107,25 @@ async function approvals() {
   assert.deepEqual((await Promise.all(["sa", "op"].map((who) => code(prepare(who, 5))))).sort(), ["EVIDENCE_POLICY_CHANGED", "ok"]);
 }
 
+/** An approval beside another change: in either order one version at most is in force, and the setting of two people holds. */
+async function atTheSameTime() {
+  await prepare("op", 8);
+  await approve("sa", 9);
+  await prepare("op", 9);
+  const [approved, ended] = await Promise.all([code(approve("sa", 10)), code(retireEvidencePolicy("op", { version: 9, reason: "Synthetic" }))]);
+  assert.equal(approved, "ok");
+  assert.ok(["ok", "EVIDENCE_POLICY_NOT_IN_FORCE"].includes(ended), ended);
+  assert.equal(await inForce(), 10);
+
+  await prepare("sa", 10);
+  const [alone] = await Promise.all([code(approve("sa", 11, true)), mode(2)]);
+  assert.ok(["ok", "SECOND_PERSON_REQUIRED"].includes(alone), alone);
+  assert.equal(await inForce(), alone === "ok" ? 11 : 10);
+  await prepare("sa", 11);
+  assert.equal(await code(approve("sa", 12, true)), "SECOND_PERSON_REQUIRED");
+  await mode(1);
+}
+
 async function endAndHistory() {
   assert.equal(await code(retireEvidencePolicy("op", { version: 6, reason: "Synthetic" })), "EVIDENCE_POLICY_NOT_IN_FORCE");
   assert.equal(await code(retireEvidencePolicy("op", { version: 5, reason: " " })), "VALIDATION:reason");
@@ -173,6 +192,7 @@ async function run() {
   await approvals();
   await endAndHistory();
   await overHttp();
+  await atTheSameTime();
   console.log("evidence policy tests passed");
 }
 

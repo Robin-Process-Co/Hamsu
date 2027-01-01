@@ -62,10 +62,11 @@ export async function fetchFeeDebtSnapshot(): Promise<FeeDebtSnapshot> {
 
 /**
  * The events bring a change at once; the comparison finds what they missed. Both write the same model.
- * An event is applied safely more than once, so no marker of processed events is needed.
+ * An event is applied safely more than once, so no marker of processed events is needed. Without the events the
+ * comparison alone keeps the model, and a change shows after the next one; then no broker is used and no queue made.
  */
-export function startFeeDebtWorkers(): () => Promise<void> {
-  const stopConsumer = keepConsumer(
+export function startFeeDebtWorkers(events = true): () => Promise<void> {
+  const stopConsumer = !events ? async () => undefined : keepConsumer(
     (onClosed, signal) => {
       const url = process.env.RABBITMQ_URL;
       if (!url) throw new Error("RABBITMQ_URL missing");
@@ -115,16 +116,18 @@ export function startFeeDebtWorkers(): () => Promise<void> {
   };
 }
 
-/** Off unless the switch is exactly "true": then no comparison succeeds and the state stays unknown. */
+/** "true": events and comparison. "comparison": the comparison alone. Anything else is off, and the state stays unknown. */
 @Injectable()
 export class FeeDebtWorker implements OnApplicationBootstrap, OnModuleDestroy {
   private stop: (() => Promise<void>) | null = null;
 
   /** After every module is initialised, so the migrations have run. */
   onApplicationBootstrap(): void {
-    const enabled = process.env.FEE_DEBT_SYNC_ENABLED === "true";
-    logInfo(SERVICE, "fee_debt_sync", { enabled });
-    if (enabled) this.stop = startFeeDebtWorkers();
+    const setting = process.env.FEE_DEBT_SYNC_ENABLED;
+    const events = setting === "true";
+    const enabled = events || setting === "comparison";
+    logInfo(SERVICE, "fee_debt_sync", { enabled, events });
+    if (enabled) this.stop = startFeeDebtWorkers(events);
   }
 
   async onModuleDestroy(): Promise<void> {
