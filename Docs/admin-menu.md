@@ -211,6 +211,7 @@ Ten flat groups are hard to scan. This revision recommends **eight** top-level g
 | `kyc-queues` | destination | «بررسی پرونده‌ها» | `/identity/kyc/queues` |
 | `privacy-requests` | destination | «درخواست‌های حریم خصوصی» | `/identity/privacy-requests` |
 | `category-corrections` | destination | «اصلاح نوع حساب» | `/identity/category-corrections` |
+| `test-accounts` | destination | «حساب‌های آزمایشی» | `/identity/test-accounts` |
 | `communications` | group (F) | «ارتباطات» | — |
 | `smtp` | destination | «تنظیمات ایمیل» | `/communications/providers/smtp` |
 | `registration-email-delivery` | destination | «گزارش ارسال ایمیل» | `/communications/registration-email-delivery` |
@@ -307,7 +308,7 @@ Convention for each row:
 | **Title** | «کاربران و شرکت‌ها» / Users & companies |
 | **Route** | `/identity/parties` |
 | **Detail routes** | `/identity/parties/users/{userAccountId}` · `/identity/parties/organizations/{organizationId}` |
-| **Description** | Read-only supervision of main-plane user accounts and legal entities. User accounts include `iranian_individual`, `non_iranian_individual`, and `legal_entity_operator`. An operator account is not an organization, verified representative, or established authority. |
+| **Description** | Read-only supervision of main-plane user accounts and legal entities. User accounts include `iranian_individual`, `non_iranian_individual`, and `legal_entity_operator`. An operator account is not an organization, verified representative, or established authority. The chosen tab, filters and page stand in the address; the typed search does not, because it can be the name or email of a person. |
 | **Roles / permissions** | `identity:users:view` for the users directory and user detail. `identity:organizations:view` for the organizations directory and organization detail. Day-one holder: singleton Super Admin. Independently grantable. Role titles are not a fallback. Menu visibility does not replace server-side authorization. |
 | **Key rules** | Read-only (**D-142**). No mutation, export, or hard-delete. No hard-delete remains in force. Mutation, debt-bar, restriction, and D-124 command keys remain **OPEN**. D-138 remains inactive. |
 | **Status** | **Approved and implementable** for this read-only scope only |
@@ -466,6 +467,17 @@ Convention for each row:
 | **Description** | Requests to correct whether a person's account is Iranian or not, after the verification began. The Super Admin starts the review, then approves or declines. |
 | **Roles / permissions** | Singleton Super Admin only (**D-348**). Not a Permission Catalog key; nobody can be granted it. |
 | **Key rules** | An approval changes the account type at once, closes the earlier cases and starts the verification again; debts, commitments and restrictions stay. The page says so, and a second question comes first. An approval needs a note on which evidence was checked; the person sees the answer, not the note. The national code and the mobile number are masked. The page says that it does not show other commitments. |
+| **Status** | **Approved and implementable** |
+
+#### 3.2.16 Test accounts
+
+| Field | Content |
+|---|---|
+| **Title** | «حساب‌های آزمایشی» / Test accounts |
+| **Route** | `/identity/test-accounts` with the tabs current, ended and add; one entry at `/identity/test-accounts/{id}` |
+| **Description** | The accounts of invented people that may take part in a synthetic transaction on Test/Stage. The Super Admin lists an account for a limited time, records a test verification, and ends an entry. |
+| **Roles / permissions** | Singleton Super Admin only (**D-362**). Not a Permission Catalog key; nobody can be granted it. |
+| **Key rules** | The page says whether the list has an effect on this server; while it is closed, an entry can only be read and ended. A second question comes before every step, and every step needs a reason. A refused account gets both possible reasons. The mark of a test account stays after its end, and a test verification never looks like a real one. |
 | **Status** | **Approved and implementable** |
 
 ---

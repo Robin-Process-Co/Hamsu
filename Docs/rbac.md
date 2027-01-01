@@ -890,9 +890,9 @@ Every identifier falls into exactly one category:
 
 | Category | Keys | Effective |
 |---|---|---|
-| Delegable | `catalog:view`, `catalog:manage`, `catalog:publish`, `opportunity_document:review` (D-149), `config:view`, `config:manage`, `config:approve`, `config:publish` (D-154), `legal_text:view`, `legal_text:manage`, `legal_text:publish` (D-347), `smtp:manage`, `finnotech:manage`, `registration_email_delivery:view`, `identity:users:view`, `identity:organizations:view`, `kyc:queue:view`, `kyc:preliminary:review`, `kyc:decide` (D-076) (grant interface available); `audit:view` and `audit:export` (D-071), `opportunity:cancel` (D-075), `opportunity:review` (D-191), `competition:monitor` (D-192), `result_confirmation:view`, `result_confirmation:review`, `result_confirmation:extend` (D-323), `organizer:clear_under_review`, `organizer:reset_self_cancel_count` (D-081), `payment:confirm` (D-005), `system_monitoring:view` (D-206; the malware scan page) (no grant interface yet); 11 of the 12 `communications:*` and `support:*` keys (D-173; `communications:delivery_retry` is awaiting; grant interface only where `COMMUNICATION_GRANTS_ENABLED=true`) | For `super_admin`, or through an active explicit grant |
+| Delegable | `catalog:view`, `catalog:manage`, `catalog:publish`, `opportunity_document:review` (D-149), `config:view`, `config:manage`, `config:approve`, `config:publish` (D-154), `legal_text:view`, `legal_text:manage`, `legal_text:publish` (D-347), `kyc:evidence_policy:prepare`, `kyc:evidence_policy:approve` (D-318, D-356), `smtp:manage`, `finnotech:manage`, `registration_email_delivery:view`, `identity:users:view`, `identity:organizations:view`, `kyc:queue:view`, `kyc:preliminary:review`, `kyc:decide` (D-076) (grant interface available); `audit:view` and `audit:export` (D-071), `opportunity:cancel` (D-075), `opportunity:review` (D-191), `competition:monitor` (D-192), `result_confirmation:view`, `result_confirmation:review`, `result_confirmation:extend` (D-323), `organizer:clear_under_review`, `organizer:reset_self_cancel_count` (D-081), `payment:confirm` (D-005), `system_monitoring:view` (D-206; the malware scan page) (no grant interface yet); 11 of the 12 `communications:*` and `support:*` keys (D-173; `communications:delivery_retry` is awaiting; grant interface only where `COMMUNICATION_GRANTS_ENABLED=true`) | For `super_admin`, or through an active explicit grant |
 | Restricted | `fx:resolve_hold`: the singleton `super_admin` only (D-078) | For the singleton only; never through a grant |
-| Awaiting | Approved names whose function is not released: `communications:delivery_retry` (D-173, no approved retry policy), `opportunity:approve`, `opportunity:reject` (D-191); for `super_admin` only, never delegable: `system_monitoring:configure` (D-206), `system:maintenance` (D-204), `financial:invoice_issuance` (D-205) | Never, until the function is released |
+| Awaiting | Approved names whose function is not released: `communications:delivery_retry` (D-173, no approved retry policy), `opportunity:approve`, `opportunity:reject` (D-191; released on the Iranian Test/Stage server only by D-362 item 1, see §15 note below); for `super_admin` only, never delegable: `system_monitoring:configure` (D-206), `system:maintenance` (D-204), `financial:invoice_issuance` (D-205) | Never, until the function is released |
 | Disabled | `offer:invalidate` (D-192) | Never, `super_admin` included |
 | Proposed | None on this revision | Never |
 | Reserved | Role titles (`super_admin`, `admin`) and wildcard forms | Never |
@@ -922,6 +922,17 @@ Three independent keys for the terms, the privacy policy and the consent texts. 
 | `legal_text:publish` | Publish or return a submitted draft, with the references to the owner's approval and the legal review | Publishing a draft that the same account wrote a revision of or submitted; the `super_admin` may, while the approval mode is one (D-352) |
 
 Audit: `admin.legal.*`, one record for each operation and refusal. Where two accounts are required, the system does not prove that they belong to two people.
+
+### Evidence policy for foreign parties (Decisions D-318 and D-356)
+
+Two independent keys. No role holds one by default except the `super_admin` (D-189), and none is granted by their registration. Either key also allows reading every version with its history. The Admin backend checks the key of each operation and identity-service checks the stated key again.
+
+| Key | Allows | Does not allow |
+|---|---|---|
+| `kyc:evidence_policy:prepare` | Record the next version as a draft | Approving |
+| `kyc:evidence_policy:approve` | Put the newest draft in force; end the version in force with a reason | Approving a version that the same account prepared; the `super_admin` may, while the approval mode of `evidence_policy` is one (D-356) |
+
+An approved version decides which documents a reviewer may accept. It opens no review queue, approves nobody and permits no trading. Audit: `admin.evidence_policy.*`, one record for each operation and refusal.
 
 ### Communications and support keys (Decision D-173)
 
@@ -1151,9 +1162,9 @@ The capability boundaries below exist in `opportunity-service` as internal Admin
 
 **Decision D-149:** the four keys above are catalogued and independent. The Super Admin holds them without a grant (D-189); any other operator needs an explicit, audited grant (§12.1). Roles are made in the Panel (D-190). **Decision D-150:** an operator who created or edited a draft template version cannot publish that version, even when holding both `catalog:manage` and `catalog:publish`. **Decision D-199** (approved, not implemented) lifts this for the Super Admin and makes it part of the workflow for others (§12.2).
 
-Settled by D-191 and D-192. The names are registered as awaiting or disabled and refused for everyone:
+Settled by D-191 and D-192. The names are registered as awaiting or disabled and refused for everyone, with the one exception of D-362 stated below:
 
-- `opportunity:approve` and `opportunity:reject` wait until an operator account is linked to a real person (D-018).
+- `opportunity:approve` and `opportunity:reject` stay closed (D-191). One exception, Decision D-362 item 1: on the Iranian Test/Stage server the Super Admin may decide on publishing a submitted opportunity. In `opportunity-service` the two commands are accepted only when `HAMSU_APP_ENV` is exactly `stage` and `STAGE_OPPORTUNITY_REVIEW_ENABLED` is exactly `true` (the service does not start with the setting on anywhere else; nothing in the repository sets it to `true`), only with the `super_admin` realm role in the verified operator token, and only for an opportunity whose creating account identity reports as a listed synthetic test account acting for its organizer; no answer from identity is a refusal. D-018 stands. Nothing is granted to anyone, and the other uses of `opportunity:approve` (D-255, D-330) are not released.
 - `offer:invalidate`: disabled for everyone, the Super Admin included, also after registration, until its rules are approved.
 - Participant evidence is separate from organizer-document review. No administrator has access; it would need a policy of its own.
 
@@ -1175,6 +1186,17 @@ Six keys are approved by name. The four `result_confirmation` keys are checked b
 | `result_confirmation:cancel` | Close a case in review without confirmation, disclosure, fee or penalty, and release the winner |
 | `confirmation_disruption:report` | Record a platform or SMS-provider disruption with its interval and evidence |
 | `confirmation_disruption:validate` | Validate or reject a reported disruption. The Super Admin may confirm their own report (D-356); anybody else confirms only the report of another operator |
+
+### Reports (Decision D-357) — proposed names
+
+Four names are **proposed** and wait for the owner's confirmation with the review of `Docs/proposals/kpi-definitions.md`. They are not active in the services yet: not registered, granted to nobody by seed, migration or default, and stated by no screen. The report reads of `competition-service` and `opportunity-service` accept none of them (`Docs/proposals/report-reads.md`), so every request to those reads is refused until a change of code that follows the recorded owner decision on these names makes a name active.
+
+| Key (proposed) | Allows |
+|---|---|
+| `report_market:view` | Read the figures and the detail records of opportunities, competitions, offers, allocations and established transactions, without identity data |
+| `report_market:export` | Export those records as a file. Not included in the read |
+| `report_finance:view` | Read the figures and the detail records of fees, invoices, payment confirmations, debts and receipts, without identity data, evidence or correction reasons |
+| `report_finance:export` | Export those records as a file. Not included in the read |
 
 No key lets an operator confirm for a party, select a winner or change an amount. `opportunity:approve` also covers the continuation of a paused deadline after identity clearance (D-330) and the resumption of a frozen competition (D-255), when those commands exist. `competition_hold:view` keeps its meaning.
 

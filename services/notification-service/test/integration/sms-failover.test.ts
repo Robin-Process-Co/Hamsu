@@ -4,7 +4,11 @@ import { randomBytes, randomUUID } from "crypto";
 import { mkdtempSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
+import { Module } from "@nestjs/common";
+import { NestFactory } from "@nestjs/core";
 import { test } from "../harness";
+import { setAdminAuthority } from "../../src/admin/authority";
+import { AdminController } from "../../src/http/admin.controller";
 import { resetTemplates, syncEnvelope } from "../fixtures";
 import { query } from "../../src/infra/db";
 import { parseSyncAlert } from "../../src/alerts/contract";
@@ -12,7 +16,6 @@ import { applySyncAlert } from "../../src/alerts/incidents";
 import * as registry from "../../src/contacts/registry";
 import { sendAccessCode } from "../../src/delivery/access-code";
 import { dispatchDue } from "../../src/delivery/dispatcher";
-import { finnotechSms } from "../../src/delivery/finnotech";
 import { magfaSms } from "../../src/delivery/magfa";
 import { codeSmsAdapter, fallbackSms, failoverSetting, reconcileSms, setFailover, updateProvider } from "../../src/delivery/sms-providers";
 import type { ChannelProvider, DeliveryReport, SendResult } from "../../src/delivery/providers";
@@ -35,7 +38,9 @@ function fake(name: string, result: SendResult, report: DeliveryReport["state"] 
 }
 
 const settings = () => query(`TRUNCATE sms_access_code_send;
-  UPDATE sms_provider SET enabled = FALSE, is_default = (provider_key = 'magfa'), sender = NULL, row_version = 1;
+  -- One default at a time: the unique index is checked row by row.
+  UPDATE sms_provider SET enabled = FALSE, is_default = FALSE, sender = NULL, row_version = 1;
+  UPDATE sms_provider SET is_default = TRUE WHERE provider_key = 'magfa';
   UPDATE sms_failover SET enabled = FALSE, row_version = 1`);
 
 /** One routed contact and one open alert, whose SMS waits to be sent. */
@@ -68,8 +73,12 @@ test("sms failover: off until turned on, and only a second provider that can sen
   const both = { finnotech: fake("finnotech", accepted).provider };
   await updateProvider(operator, "finnotech", { enabled: true, isDefault: false, sender: "200000", version: 1 });
   assert.equal(await fallbackSms(both), null);
-  await assert.rejects(setFailover(operator, { enabled: true, version: 9 }), (e: { code?: string }) => e.code === "VERSION_CONFLICT");
-  await setFailover(operator, { enabled: true, version: 1 });
+  await assert.rejects(setFailover(operator, { enabled: true, version: 9 }, both), (e: { code?: string }) => e.code === "VERSION_CONFLICT");
+  // Not turned on while the second provider could not send, and nothing is changed by the refusal.
+  await assert.rejects(setFailover(operator, { enabled: true, version: 1 }, { finnotech: { ...both.finnotech, enabled: () => false } }),
+    (e: { code?: string }) => e.code === "SECOND_PROVIDER_NOT_READY");
+  assert.deepEqual(await failoverSetting(), { enabled: false, version: 1 });
+  await setFailover(operator, { enabled: true, version: 1 }, both);
   assert.deepEqual(await failoverSetting(), { enabled: true, version: 2 });
   assert.equal((await fallbackSms(both))?.name, "finnotech");
   assert.equal(await fallbackSms({ finnotech: { ...both.finnotech, hasCredentials: () => false } }), null);
@@ -127,8 +136,14 @@ test("sms failover: while it is off, codes stay on Magfa whatever the default is
   await query("UPDATE sms_provider SET is_default = FALSE WHERE provider_key = 'magfa'");
   await query("UPDATE sms_provider SET is_default = TRUE WHERE provider_key = 'finnotech'");
   assert.equal(await codeSmsAdapter(), magfaSms);
-  await setFailover(operator, { enabled: true, version: 1 });
-  assert.equal(await codeSmsAdapter(), finnotechSms);
+  const magfa = fake("magfa", accepted).provider;
+  const finnotech = fake("finnotech", accepted).provider;
+  await updateProvider(operator, "magfa", { enabled: true, isDefault: false, sender: "3000000000", version: 1 });
+  await query("UPDATE sms_provider SET sender = '200000' WHERE provider_key = 'finnotech'");
+  await setFailover(operator, { enabled: true, version: 1 }, { magfa, finnotech });
+  assert.equal(await codeSmsAdapter({ magfa, finnotech }), finnotech);
+  // The default is switched off in the deployment: codes stay on Magfa instead of all failing.
+  assert.equal(await codeSmsAdapter({ magfa, finnotech: { ...finnotech, enabled: () => false } }), magfaSms);
   await assert.rejects(setFailover(operator, { enabled: false }), (e: { code?: string }) => e.code === "VALIDATION_FAILED");
   await settings();
 });
@@ -163,6 +178,74 @@ test("sms failover: a code goes to the second provider only on a definite refusa
     assert.equal(spare.sent.length, 0);
   } finally {
     delete process.env.NOTIFICATION_ACCESS_CODE_SMS_ENABLED;
+    await settings();
+  }
+});
+
+test("sms failover: without its setting row it is off", async () => {
+  await settings();
+  await query("DELETE FROM sms_failover");
+  try {
+    assert.deepEqual(await failoverSetting(), { enabled: false, version: 0 });
+    assert.equal(await codeSmsAdapter(), magfaSms);
+    assert.equal(await fallbackSms(), null);
+  } finally {
+    await query("INSERT INTO sms_failover DEFAULT VALUES");
+  }
+});
+
+test("sms failover: a crash during the second send leaves the outcome unknown and nothing is sent again", async () => {
+  await queued();
+  // The process ended after claiming the moved record and before recording a result.
+  await query(`UPDATE notification_record SET status = 'sending', failover_to = 'finnotech', attempt_count = 2,
+    claimed_provider = 'finnotech', claimed_at = clock_timestamp() - interval '1 day' WHERE channel = 'sms'`);
+  const first = fake("magfa", accepted);
+  const second = fake("finnotech", accepted);
+  await dispatchDue({ sms: first.provider, email: fake("email", accepted).provider, smsFallback: second.provider });
+  assert.deepEqual([first.sent.length, second.sent.length], [0, 0]);
+  assert.equal((await sms()).status, "unknown");
+
+  // A code whose second send never answered is unknown, and repeating the request sends nothing.
+  await settings();
+  process.env.NOTIFICATION_ACCESS_CODE_SMS_ENABLED = "true";
+  try {
+    await updateProvider(operator, "magfa", { enabled: false, isDefault: true, sender: "3000000000", version: 1 });
+    const input = { message_key: randomUUID(), recipient: "09120000000", code: "918273" };
+    const refusing = fake("magfa", refused);
+    let calls = 0;
+    const dying = { ...fake("finnotech", accepted).provider, send: async (): Promise<SendResult> => { calls++; throw new Error("synthetic"); } };
+    await assert.rejects(sendAccessCode(input, refusing.provider, "access_code", async () => dying));
+    assert.equal((await sendAccessCode(input, refusing.provider, "access_code", async () => dying)).outcome, "unknown");
+    assert.deepEqual([refusing.sent.length, calls], [1, 1]);
+  } finally {
+    delete process.env.NOTIFICATION_ACCESS_CODE_SMS_ENABLED;
+    await settings();
+  }
+});
+
+test("sms failover: the route asks for the channels key once and passes the refusals on", async () => {
+  await settings();
+  const asked: unknown[] = [];
+  setAdminAuthority({ authorize: async (_req, permission, options) => { asked.push([permission, options?.sensitive]); return { operatorId: operator }; } });
+  @Module({ controllers: [AdminController] })
+  class TestModule {}
+  const app = await NestFactory.create(TestModule, { logger: false });
+  await app.listen(0, "127.0.0.1");
+  const url = `${await app.getUrl()}/internal/v1/admin/sms-failover`;
+  const post = (body: object) => fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  try {
+    const notReady = await post({ enabled: true, version: 1 });
+    assert.equal(notReady.status, 409);
+    assert.equal(((await notReady.json()) as { code: string }).code, "SECOND_PROVIDER_NOT_READY");
+    assert.equal((await post({ enabled: false, version: 9 })).status, 409);
+    assert.equal((await post({ enabled: false, version: 1 })).status, 201);
+    assert.deepEqual(await failoverSetting(), { enabled: false, version: 2 });
+    assert.deepEqual(asked[0], ["communications:channels_manage", true]);
+    setAdminAuthority(null);
+    assert.equal((await post({ enabled: false, version: 2 })).status, 503);
+  } finally {
+    setAdminAuthority(null);
+    await app.close();
     await settings();
   }
 });

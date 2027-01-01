@@ -5,7 +5,7 @@
  * It needs its own switch, the Magfa switch, the credentials and the sender line, but not the Panel
  * enable of operational SMS, so it releases no queued message. One message key sends once.
  * While failover is off a code goes through Magfa only. With failover on (D-358) it follows the
- * default provider, and a definite failure there sends the same code once through the second; an unknown outcome never does.
+ * default provider while that one can send (else Magfa), and a definite failure there sends the same code once through the second; an unknown outcome never does.
  *
  * The code that confirms an announced result (D-291) goes the same way, with its own switch and
  * kind. It is sent only with a published `confirmation.code`: no other text stands in for it.

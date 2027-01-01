@@ -14,6 +14,7 @@ import { checkSmsTest, listSmsTests, sendTestSms } from "../delivery/sms-test";
 import { conflict } from "../infra/errors";
 import { decideDisruption, listDisruptions, reportDisruption } from "../disruptions/disruptions";
 import { publishPolicy, readPolicy, savePolicyDraft } from "../support/policy";
+import { messageFigures, supportFigures } from "../reports/figures";
 import * as support from "../support/tickets";
 import type { Request } from "./session";
 
@@ -342,5 +343,19 @@ export class AdminController {
   async reports(@Req() req: Request) {
     await operator(req, "support:reports_view");
     return support.ticketCounts();
+  }
+
+  @Get("support/reports/figures")
+  @ApiOperation({ summary: "Support figures of a period; days are in Tehran" })
+  async supportFigures(@Req() req: Request, @Query() q: Fields) {
+    await operator(req, "support:reports_view");
+    return supportFigures({ from: q.from, to: q.to, priority: q.priority, category: q.category, status: q.status });
+  }
+
+  @Get("reports/messages")
+  @ApiOperation({ summary: "Message and code-message figures of a period; days are in Tehran" })
+  async messageFigures(@Req() req: Request, @Query() q: Fields) {
+    await operator(req, "communications:delivery_view");
+    return messageFigures({ from: q.from, to: q.to, channel: q.channel });
   }
 }

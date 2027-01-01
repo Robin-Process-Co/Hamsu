@@ -46,6 +46,8 @@ const calls: [Permission, () => Promise<unknown>][] = [
   ["support:handle", () => api.message(req, randomUUID(), {})],
   ["support:handle", () => api.status(req, randomUUID(), {})],
   ["support:reports_view", () => api.reports(req)],
+  ["support:reports_view", () => api.supportFigures(req, {})],
+  ["communications:delivery_view", () => api.messageFigures(req, {})],
   ["confirmation_disruption:report", () => api.disruptions(req)],
   ["confirmation_disruption:report", () => api.reportDisruption(req, {})],
   ["confirmation_disruption:validate", () => api.pendingDisruptions(req)],

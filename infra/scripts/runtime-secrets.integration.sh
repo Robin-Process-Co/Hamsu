@@ -52,7 +52,8 @@ start_keycloak() {
 
 PG_IMAGE=$(sed -n 's/^x-hamsu-postgres-image: //p' "$DIR/docker-compose.dev.yml")
 KC_IMAGE=$(grep -oE 'ghcr.io/robin-process-co/hamsu-keycloak@sha256:[0-9a-f]{64}' "$DIR/docker-compose.dev.yml" | sort -u)
-docker pull -q "$PG_IMAGE" >/dev/null; docker pull -q "$KC_IMAGE" >/dev/null
+CURL_IMAGE=$(grep -oE 'curlimages/curl:[0-9.]+@sha256:[0-9a-f]{64}' "$DIR/docker-compose.dev.yml" | sort -u)
+for image in "$PG_IMAGE" "$KC_IMAGE" "$CURL_IMAGE"; do docker pull -q "$image" >/dev/null || { echo "FAIL the image ${image%@*} was not downloaded"; exit 1; }; done
 printf 'FROM %s\nENTRYPOINT []\n' "$PG_IMAGE" | docker build -q -t hamsu/idle:test - >/dev/null
 
 # A host as the example settings make it: fallbacks, a short value, one that protects two things.
@@ -81,7 +82,8 @@ bash "$DIR/infra/scripts/broker-provision.sh" >/dev/null
 $COMPOSE up -d --no-deps admin-panel identity-service >/dev/null 2>&1 || { echo "FAIL the idle services did not start"; exit 1; }
 up() { [[ -n "$($COMPOSE ps -q --status running "$1")" ]] && echo up || echo down; }
 has() { docker exec "$($COMPOSE ps -q "$1")" printenv "$2" | cmp -s - <(value "$2") && echo same || echo other; }
-bootstrap() { $COMPOSE --profile admin-bootstrap run --rm --no-deps -T admin-idp-bootstrap </dev/null >/dev/null 2>&1 && echo ok || echo failed; }
+# A failure says why, beside the result: every value here belongs to this test alone.
+bootstrap() { local said; said=$($COMPOSE --profile admin-bootstrap run --rm --no-deps -T admin-idp-bootstrap </dev/null 2>&1) && echo ok || { echo failed; tail -5 <<<"$said" | cut -c1-300 >&2; }; }
 # What a release checks before its backup: it must pass in every state that a cut run can leave.
 realm_check() { KC_EXEC="$COMPOSE exec -T keycloak-admin" bash "$DIR/infra/scripts/admin-idp-clients-provision.sh" --check 2>&1 | grep -o 'check=PASS' || echo refused; }
 is "the Admin identity provider is set up" "ok check=PASS" "$(bootstrap) $(realm_check)"

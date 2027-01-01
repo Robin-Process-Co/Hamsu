@@ -74,7 +74,7 @@ is "no secret of the other host stands in for a missing one" "" "$(grep -nE 'sec
 # The variables that entrypoint.sh of appleboy/ssh-action v1.2.0 sets itself. A value sent under one of these
 # names reaches the host as something else.
 sent=$(sed -n 's/^ *envs: //p' .github/workflows/deploy-vps.yml | tr ',' '\n' | sort -u)
-is "the values sent to the host" "DEPLOY_TARGET FIRST_START GHCR_TOKEN GHCR_USER" "$(paste -sd' ' <<<"$sent")"
+is "the values sent to the host" "DEPLOY_TARGET FIRST_START GHCR_TOKEN GHCR_USER TEST_MAILBOXES" "$(paste -sd' ' <<<"$sent")"
 is "no value is sent under a name of the action" "" "$(grep -xE 'TARGET|GITHUB.*|DRONE_.*|CLIENT_.*|DOWNLOAD_.*|INPUT_.*' <<<"$sent" || true)"
 is "every value sent is set in the workflow" "" "$(for name in $sent; do grep -q "^          $name: " .github/workflows/deploy-vps.yml || echo "$name"; done)"
 # Before the first release a stage host has no revision, or an empty line; Compose needs one. The line runs
@@ -83,4 +83,46 @@ line=$(grep -F '|| export HAMSU_DEPLOYED_REVISION=' .github/workflows/deploy-vps
 is "the workflow has that line once" 1 "$(grep -c . <<<"$line")"
 revision() { (cd "$DIR"; printf '%s\n' "$1" >.env; unset HAMSU_DEPLOYED_REVISION; eval "$line"; echo "${HAMSU_DEPLOYED_REVISION:-from the file}"); }
 is "no revision, an empty one, a real one" "new new from the file" "$(revision A=b) $(revision HAMSU_DEPLOYED_REVISION=) $(revision HAMSU_DEPLOYED_REVISION=old)"
+# Who may register on a stage host (D-362). The lines run here as they stand in the workflow.
+boxes=$(sed -n '/# mailboxes:begin/,/# mailboxes:end/p' .github/workflows/deploy-vps.yml)
+is "the workflow has the mailboxes once" 1 "$(grep -c '# mailboxes:begin' .github/workflows/deploy-vps.yml)"
+register() { (cd "$DIR"; mkdir -p var; printf '%s\n' "$1" >var/deploy-target; printf 'A=b\nREGISTRATION_TEST_MAILBOXES=old@example.test\n' >.env
+  TEST_MAILBOXES="$2" bash -euo pipefail -c "$boxes" >"$DIR/out" 2>&1 || echo refused; paste -sd' ' .env); }
+is "a stage host gets the list" "A=b REGISTRATION_TEST_MAILBOXES=box@example.test,b+1@example.test," "$(register stage $'box@example.test, b+1@example.test\n')"
+is "one address per line is a list too" "A=b REGISTRATION_TEST_MAILBOXES=box@example.test,b+1@example.test" "$(register stage $'box@example.test\r\nb+1@example.test')"
+is "without a list nobody is left on it" "A=b REGISTRATION_TEST_MAILBOXES=" "$(register stage "")"
+is "another host keeps its file" "A=b REGISTRATION_TEST_MAILBOXES=old@example.test" "$(register production box@example.test)"
+is "anything else is refused" "refused A=b REGISTRATION_TEST_MAILBOXES=old@example.test" "$(register stage 'box@example.test$(id)' | paste -sd' ')"
+is "a refused list is not printed" 0 "$(grep -c example.test "$DIR/out" || true)"
+# The private images. The lines run here as they stand in the workflow, with a stand-in for docker.
+pulls=$(sed -n '/# pulls:begin/,/# pulls:end/p' .github/workflows/deploy-vps.yml)
+is "the workflow has the pulls once" 1 "$(grep -c '# pulls:begin' .github/workflows/deploy-vps.yml)"
+mkdir "$DIR/bin" "$DIR/tmp"
+cat >"$DIR/bin/docker" <<'STUB'
+#!/usr/bin/env bash
+case "$1" in
+  login) cat >/dev/null; echo "registry says login"; : >"$DOCKER_CONFIG/config.json"; [[ "$CASE" != login ]] ;;
+  pull) echo x >>"$CALLS"; echo "registry says pull"; n=$(wc -l <"$CALLS"); [[ "$CASE" != never && ! ( "$CASE" == third && "$n" -lt 3 ) ]] ;;
+  image) [[ "$CASE" == digest ]] && echo "ghcr.io/x/a@sha256:other" || printf 'ghcr.io/x/a@sha256:1\nghcr.io/x/b@sha256:2\n' ;;
+esac
+STUB
+chmod +x "$DIR/bin/docker"
+# Prints: how it ended, the number of pulls, and what is left of the sign-in.
+pull() { : >"$DIR/calls"
+  CASE="$1" CALLS="$DIR/calls" TMPDIR="$DIR/tmp" PATH="$DIR/bin:$PATH" GHCR_TOKEN=t GHCR_USER=u KC_IMAGE=ghcr.io/x/a@sha256:1 MORE_PULL=" ghcr.io/x/b:1.0@sha256:2" \
+    bash -euo pipefail -c "sleep() { :; }; $pulls" >"$DIR/out" 2>&1 && echo -n "passes " || echo -n "refused "
+  echo "$(wc -l <"$DIR/calls" | tr -d ' ') $(ls "$DIR/tmp" | wc -l | tr -d ' ')"; }
+is "both images at the first attempt" "passes 2 0" "$(pull good)"
+is "an image at the third attempt" "passes 4 0" "$(pull third)"
+is "an image that never comes" "refused 3 0" "$(pull never)"
+is "what the registry says stays out of the log" 0 "$(grep -c 'registry says' "$DIR/out" || true)"
+is "a refused sign-in" "refused 0 0" "$(pull login)"
+is "it is named" 1 "$(grep -c '^FAIL: the private registry' "$DIR/out")"
+is "another digest" "refused 1 0" "$(pull digest)"
+# No revision without the registration limit goes to a stage host (D-362).
+limit=$(sed -n '/# registration-limit:begin/,/# registration-limit:end/p' .github/workflows/deploy-vps.yml)
+is "the workflow has the registration limit once" 1 "$(grep -c '# registration-limit:begin' .github/workflows/deploy-vps.yml)"
+is "it names one exact commit" 1 "$(grep -cE '^          REGISTRATION_LIMIT: [0-9a-f]{40}$' .github/workflows/deploy-vps.yml)"
+limited() { TARGET="$1" CONTAINS="$2" REGISTRATION_LIMIT=a REQUESTED_SHA=b bash -euo pipefail -c "git() { [[ \"\$*\" == 'merge-base --is-ancestor a b' && \"\$CONTAINS\" == yes ]]; }; $limit" >/dev/null 2>&1 && echo passes || echo refused; }
+is "stage with the limit, stage without it, another host" "passes refused passes" "$(limited stage yes) $(limited stage no) $(limited development no)"
 exit "$FAIL"

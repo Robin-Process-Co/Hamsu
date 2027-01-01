@@ -3,7 +3,7 @@ import { strict as assert } from "assert";
 import { randomUUID } from "crypto";
 import { test } from "../harness";
 import { query } from "../../src/infra/db";
-import { publishPending, type Envelope } from "../../src/infra/outbox";
+import { createPublisher, publishPending, warnOverdueEvents, type Envelope } from "../../src/infra/outbox";
 import { decideDisruption, DISRUPTION_VALIDATED, listDisruptions, reportDisruption } from "../../src/disruptions/disruptions";
 
 const code = (expected: string) => (err: { code?: string }) => err.code === expected;
@@ -40,4 +40,28 @@ test("disruptions: a delegated operator needs another one, the Super Admin may c
   assert.deepEqual(sent.map((e) => [e.event_type, e.schema_version]), [[DISRUPTION_VALIDATED, 1], [DISRUPTION_VALIDATED, 1]]);
   assert.deepEqual(Object.keys(sent[0].payload).sort(), ["disruption_id", "ended_at", "scope", "started_at", "validated_at"]);
   assert.equal(sent[0].payload.started_at, "2026-03-02T10:00:00.000Z");
+});
+
+test("disruptions: an event no queue is bound for stays pending and is sent once one is", async () => {
+  await query("TRUNCATE confirmation_disruption, outbox_message");
+  const admin = { operatorId: randomUUID(), superAdmin: true };
+  const { disruptionId } = await reportDisruption(admin, report());
+  await decideDisruption(admin, disruptionId, "validated", { reason: "r" });
+  await query("UPDATE outbox_message SET created_at = clock_timestamp() - interval '10 minutes'");
+  const url = process.env.RABBITMQ_URL!;
+  const publisher = await createPublisher(url);
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const connection = await require("amqplib").connect(url);
+  try {
+    await assert.rejects(publishPending(publisher.publish));
+    assert.equal(await warnOverdueEvents(), 1);
+    const channel = await connection.createChannel();
+    const { queue } = await channel.assertQueue("", { exclusive: true });
+    await channel.bindQueue(queue, "hamsu.domain", DISRUPTION_VALIDATED);
+    assert.equal(await publishPending(publisher.publish), 1);
+    assert.equal(await warnOverdueEvents(), 0);
+  } finally {
+    await publisher.close();
+    await connection.close();
+  }
 });

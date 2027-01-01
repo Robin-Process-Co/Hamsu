@@ -1,5 +1,5 @@
 -- Least-privilege read role for the Admin identity read path (D-058 / D-142 / D-144 amendment).
--- Idempotent. Run against the identity database after the schema bootstrap (V32 or later):
+-- Idempotent. Run against the identity database after the schema bootstrap (V37 or later):
 --   psql -v ON_ERROR_STOP=1 -v read_role=hamsu_identity_read -v read_password=... -d identity -f identity-read-role.sql
 -- Grants SELECT only on the tables the Admin directory, KYC queue, Finnotech readiness and e-mail delivery report read.
 -- No INSERT/UPDATE/DELETE/TRUNCATE, no other table, no schema CREATE. A missing table fails the run.
@@ -36,5 +36,8 @@ BEGIN
   -- The identification inquiry (D-344): what the registry answered, not the national code and birth date that were asked.
   EXECUTE format('GRANT SELECT (verification_check_id, registry_first_name, registry_last_name, life_status)
     ON TABLE public.identity_inquiry_result TO %I', r);
+  -- The mark of a test account (D-362): which account and until when, not the reasons or the operators.
+  EXECUTE format('GRANT SELECT (user_account_id, added_at, ends_at, ended_at, test_verified_at)
+    ON TABLE public.synthetic_test_account TO %I', r);
 END $$;
 SELECT set_config('hamsu.read_password', '', false);

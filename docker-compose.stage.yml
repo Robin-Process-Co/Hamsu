@@ -38,8 +38,14 @@ services:
   identity-service:
     environment:
       NODE_ENV: production
+      HAMSU_APP_ENV: stage
+      # Who may register here (D-362). Private: deploy-vps writes it into .env. Empty means nobody.
+      REGISTRATION_TEST_MAILBOXES: ${REGISTRATION_TEST_MAILBOXES:-}
       ACCESS_CODE_SMS_ENABLED: "true"
-  opportunity-service: *production-mode
+  opportunity-service:
+    environment:
+      NODE_ENV: production
+      HAMSU_APP_ENV: stage
   competition-service: *production-mode
   contract-service: *production-mode
   # Magfa may be called on stage only (D-139, D-271). Nothing leaves without the credentials and the sender
@@ -50,6 +56,8 @@ services:
       NODE_ENV: production
       MAGFA_SMS_ENABLED: "true"
       NOTIFICATION_ACCESS_CODE_SMS_ENABLED: "true"
+      # Team contacts an administrator enters are verified by a real SMS (D-359). Stage only.
+      CONTACT_VERIFICATION_ENABLED: "true"
       # Publishing a message text is open on stage only (D-287); the two-person rule still applies.
       TEMPLATE_PUBLICATION_ENABLED: "true"
   audit-service: *production-mode
@@ -62,6 +70,13 @@ services:
     command: ["start", "--http-port=8080", "--hostname-strict=false", "--cache=local", "--import-realm", "--features=token-exchange,admin-fine-grained-authz"]
   keycloak-admin:
     command: ["start", "--http-port=8080", "--hostname-strict=false", "--cache=local", "--import-realm"]
+
+  # The pages of marketplace commands are built on stage only, for synthetic data (D-299). The services still
+  # decide every command. A literal: no host variable opens it elsewhere, and production closes it again.
+  frontend:
+    build:
+      args:
+        NEXT_PUBLIC_MARKET_PREVIEW: "1"
 
   # Literals: a host variable cannot bring the development sign-in or cookies without Secure back.
   admin-panel:

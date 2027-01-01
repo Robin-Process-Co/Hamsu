@@ -1,12 +1,12 @@
 import Link from "next/link";
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from "react";
 import { formatAdminDateTime, formatSince } from "../../lib/admin-date";
 import { ADMIN_COPY, accessContextFromSnapshot, buildNavTree } from "../../lib/admin-nav";
 import { AUDIT_NOBODY_LABELS, AUDIT_STATUS_LABELS, AUDIT_STATUS_TONES, auditActionLabel } from "../../lib/audit-labels";
 import { REVIEW_LIST_LIMIT, isOpenCase } from "../../lib/confirmation-review-view";
 import {
   AREA_LABELS, approvalWork, caseWork, categoryWork, configHealth, confirmationWork, countWords, draftWork, elapsed, emailHealth, emptyWords, finnotechHealth, incidentHealth, isLook, isLost, isStale,
-  legalHealth, legalWork, listsState, orderServices, orderWork, pastEndWork, privacyWork, scannerHealth, servicesWords, splitCases, untilWords, verdict,
+  legalHealth, legalWork, listsState, orderServices, orderWork, pastEndWork, privacyWork, scannerHealth, runningFirst, servicesWords, splitCases, untilWords, verdict,
   type Activity, type Area, type Cases, type Competition, type Health, type SourceState, type WorkItem, type WorkList,
 } from "../../lib/dashboard";
 import { KYC_KIND_LABELS, label } from "../../lib/kyc-labels";
@@ -39,7 +39,7 @@ function Panel(props: { title: string; note?: ReactNode; more?: { href: string; 
   return (
     <section className={styles.panel} aria-labelledby={id} aria-busy={props.busy} data-folded={(props.folds && !opened) || undefined}>
       <header className={styles.panelHead}>
-        <h2 id={id} className={styles.panelTitle}>{props.title}</h2>
+        <h2 id={id} tabIndex={-1} className={styles.panelTitle}>{props.title}</h2>
         {props.note ? <span className={styles.panelNote}>{props.note}</span> : null}
         {props.more ? <Link className={styles.more} href={props.more.href}>{props.more.text}</Link> : null}
         {props.folds ? (
@@ -53,12 +53,45 @@ function Panel(props: { title: string; note?: ReactNode; more?: { href: string; 
   );
 }
 
+/**
+ * A button that reads. Closed while an answer is awaited: some of these reads are recorded, and each click would add one.
+ * `aria-disabled` and not `disabled`, which would take the focus of the keyboard away.
+ */
+function ReadButton({ busy, onRead, children }: { busy: boolean; onRead: () => void; children: ReactNode }) {
+  return <Button variant="secondary" onClick={busy ? undefined : onRead} aria-disabled={busy} aria-busy={busy}>{children}</Button>;
+}
+
+/** Reads again what failed. When it goes away with the focus on it, the heading of its panel takes the focus. */
+function Again({ sources, busy }: { sources: Array<Source<unknown>>; busy: boolean }) {
+  const place = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const here = place.current;
+    return () => {
+      if (here?.contains(document.activeElement)) here.closest("section")?.querySelector("h2")?.focus();
+    };
+  }, []);
+  return <span ref={place}><ReadButton busy={busy} onRead={() => sources.forEach((source) => void source.load())}>{busy ? "در حال خواندن…" : ADMIN_COPY.retry}</ReadButton></span>;
+}
+
+/** Tells a reader of the screen that a read asked for has started, and how it ended, also when nothing on the page changes by it. */
+function Heard({ sources }: { sources: Array<Source<unknown>> }) {
+  const reading = sources.some((source) => source.reading);
+  const [asked, setAsked] = useState(false);
+  if (reading && !asked) setAsked(true);
+  const failed = sources.filter((source) => source.state === "failed").length;
+  return (
+    <p className="visually-hidden" role="status">
+      {!asked ? null : reading ? "خواندن دوباره آغاز شد." : failed ? `خواندن دوباره تمام شد؛ ${fa(failed)} بخش بی‌پاسخ ماند.` : "خواندن دوباره تمام شد."}
+    </p>
+  );
+}
+
 /** The state of one read in place of its content, with the way to try again. */
 function Unread({ source }: { source: Source<unknown> }) {
   return (
     <div className={styles.unread}>
       <p role={source.state === "loading" ? "status" : undefined}>{STATE_WORDS[source.state]}</p>
-      {source.state === "failed" ? <Button variant="secondary" onClick={() => void source.load()}>{ADMIN_COPY.retry}</Button> : null}
+      {source.state === "failed" ? <Again sources={[source]} busy={source.reading} /> : null}
     </div>
   );
 }
@@ -68,7 +101,7 @@ function Stale({ source }: { source: Source<unknown> }) {
   return isStale(source) ? (
     <div className={styles.partial}>
       <p>تازه خوانده نشد؛ آنچه می‌بینید از خواندن قبلی است.</p>
-      <Button variant="secondary" onClick={() => void source.load()}>{ADMIN_COPY.retry}</Button>
+      <Again sources={[source]} busy={source.reading} />
     </div>
   ) : null;
 }
@@ -128,7 +161,7 @@ function Work(props: { items: WorkItem[]; lists: Array<WorkList & { source: Sour
       {lost || stale ? (
         <div className={styles.partial}>
           <p>{[lost ? `${fa(lost)} فهرست خوانده نشد؛ شاید کارهای دیگری هم باشد.` : "", stale ? `${fa(stale)} فهرست از خواندن قبلی است.` : ""].filter(Boolean).join(" ")}</p>
-          {failed.length ? <Button variant="secondary" onClick={() => failed.forEach((source) => void source.load())}>{ADMIN_COPY.retry}</Button> : null}
+          {failed.length ? <Again sources={failed} busy={sources.some((source) => source.reading)} /> : null}
         </div>
       ) : null}
       {items.length ? (
@@ -190,9 +223,16 @@ function Services({ entries }: { entries: Array<{ name: string; source: Source<u
   );
 }
 
-/** Running competitions, the next one to end first. The bar is the share of its time that has passed; the words say the rest. */
-function Running({ source, now }: { source: Source<{ items: Competition[]; more: boolean }>; now: number }) {
-  const running = (source.data?.items ?? []).filter((item) => item.status === "open").sort((a, b) => Date.parse(a.endTime) - Date.parse(b.endTime));
+/** Running competitions, the next one to end first and those past their end last. The bar is the share of its time that has passed; the words say the rest. */
+function Running({ source }: { source: Source<{ items: Competition[]; more: boolean }> }) {
+  // The time left is counted from now, also when the list is from an earlier read or the page stays open. This reads nothing.
+  const [, tick] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    const timer = window.setInterval(tick, 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const now = Date.now();
+  const running = runningFirst(source.data?.items ?? [], now);
   return (
     <Panel title="رقابت‌های در جریان" note="نزدیک‌ترین پایان اول" more={{ href: "/marketplace/competitions", text: "همهٔ رقابت‌ها" }} folds busy={source.state === "loading"}>
       <Stale source={source} />
@@ -269,7 +309,7 @@ function Recent({ source }: { source: Source<Activity> }) {
         <p role="status">
           {(isStale(source) ? "تازه خوانده نشد؛ آنچه می‌بینید از خواندن قبلی است." : STATE_WORDS[source.state]) ?? (source.data ? "کارهای ۷ روز گذشته، بدون دیدن صفحه‌ها." : "این بخش خودکار خوانده نمی‌شود، چون هر بار خواندن سوابق هم ثبت می‌شود.")}
         </p>
-        <Button variant="secondary" onClick={() => void source.load()} disabled={source.state === "loading"}>خواندن سوابق</Button>
+        <ReadButton busy={source.reading} onRead={() => void source.load()}>خواندن سوابق</ReadButton>
       </div>
       {!source.data ? null : items.length === 0 ? <p className={styles.empty}>در آخرین سابقه‌ها، کاری جز دیدن صفحه‌ها نیست.</p> : (
         <ul className={styles.rows}>
@@ -304,7 +344,6 @@ export function OperationalLanding() {
   const open = new Set(reach.groups.flatMap((group) => group.items.map((item) => item.id)));
   const board = useDashboard(open);
   const { cases, approvals, pastEnd, competitions, confirmations, privacy, category, config, legal, emails, incidents, scanner, finnotech, activity } = board;
-  const now = competitions.readAt ?? Date.now();
 
   const work = orderWork([
     ...(cases.data ? caseWork(cases.data) : []), ...(approvals.data ? approvalWork(approvals.data) : []), ...(pastEnd.data ? pastEndWork(pastEnd.data) : []),
@@ -358,6 +397,7 @@ export function OperationalLanding() {
     <div className={styles.frame}>
       {hasBoard ? (
         <>
+          <Heard sources={board.all} />
           <section className={styles.verdict} data-tone={says.tone} aria-label="وضعیت کلی">
             <div className={styles.verdictText} role="status">
               <p className={styles.verdictTitle}>{says.title}</p>
@@ -365,9 +405,7 @@ export function OperationalLanding() {
             </div>
             <div className={styles.verdictSide}>
               {board.readAt && says.tone !== "unknown" && says.tone !== "loading" ? <span>خوانده‌شده: <time dateTime={new Date(board.readAt).toISOString()}>{formatAdminDateTime(new Date(board.readAt).toISOString())}</time></span> : null}
-              <Button variant="secondary" onClick={() => void board.readAgain()} disabled={board.reading || says.tone === "loading"} aria-busy={board.reading}>
-                {board.reading ? "در حال خواندن…" : "خواندن دوباره"}
-              </Button>
+              <ReadButton busy={board.reading || says.tone === "loading"} onRead={() => void board.readAgain()}>{board.reading ? "در حال خواندن…" : "خواندن دوباره"}</ReadButton>
             </div>
             {urgent.length ? (
               <ul className={styles.urgent} aria-label="موردهای فوری">
@@ -406,7 +444,7 @@ export function OperationalLanding() {
             {services.length ? <div className={styles.health}><Services entries={services} /></div> : null}
             <div className={`${styles.column} ${styles.main}`}>
               {lists.length ? <Work items={work} lists={lists} /> : null}
-              {competitions.state !== "off" ? <Running source={competitions} now={now} /> : null}
+              {competitions.state !== "off" ? <Running source={competitions} /> : null}
             </div>
             <div className={`${styles.column} ${styles.side}`}>
               {cases.state !== "off" ? <Kinds source={cases} /> : null}

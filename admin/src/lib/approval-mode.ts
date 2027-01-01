@@ -8,7 +8,7 @@ const VIEW = "admin.kyc.approval_mode.view";
 const CHANGE = "admin.kyc.approval_mode.change";
 
 /** Whether this operator completes such an approval alone. For display; identity-service decides again. */
-export async function approvesAlone(session: AdminSession, process: "company_approval" | "legal_text"): Promise<boolean> {
+export async function approvesAlone(session: AdminSession, process: "company_approval" | "legal_text" | "evidence_policy"): Promise<boolean> {
   if (!(await sessionIsSuperAdminSingleton(session))) return false;
   const { rows } = await identityReadQuery<{ approvers: number }>(
     `SELECT approvers FROM approval_mode_change WHERE process = $1 ORDER BY approval_mode_change_id DESC LIMIT 1`, [process]);

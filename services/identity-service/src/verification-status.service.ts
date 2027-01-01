@@ -4,6 +4,7 @@ import { identityFinnotechServiceReady } from "./finnotech-runtime";
 import { identityDocumentPipeline, passportImageState, type FileState } from "./kyc/identity-documents";
 import { foreignCompanyStatus, type ForeignCompanyStatus } from "./kyc/foreign-company.status";
 import { boardListingFinished } from "./kyc/kyc.service";
+import { testMark, type TestMark } from "./participation/synthetic-account";
 import { accessCodeSmsReady } from "./sms/access-code-sms";
 import { NEW_VIDEO_REQUESTED } from "./support.service";
 import { maskE164 } from "./validation/iran";
@@ -28,6 +29,8 @@ export type AccountVerificationStatus = {
   limitedDashboard: true;
   verificationRequired: true;
   participationBlocked: true;
+  /** A test account (D-362). Shown beside the real status, which it does not change. Null for every other account. */
+  syntheticTest: TestMark | null;
   mobile: MobileVerificationStatus;
   verificationCases: Array<{
     caseKind: string;
@@ -220,6 +223,7 @@ export class VerificationStatusService {
       passportRecorded: Boolean(passport.rows[0]),
       passportImage: account.account_category === "non_iranian_individual" ? await passportImageState(userAccountId) : null,
       uploadsOpen: identityDocumentPipeline() !== null,
+      syntheticTest: await testMark(userAccountId),
       nextSteps,
       companyIdentifiersRecorded,
       representative,

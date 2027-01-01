@@ -86,6 +86,7 @@ An identifier is unique by kind, issuing country, jurisdiction, issuing authorit
   "organizationId": "33333333-3333-4333-8333-333333333333",
   "representative": { "required": true, "authorized": true },
   "verified": true,
+  "syntheticTest": false,
   "organizer":   { "allowed": false, "reasons": ["ELIGIBILITY_CHECKS_INCOMPLETE", "PARTICIPATION_NOT_ACTIVATED"] },
   "participant": { "allowed": false, "reasons": ["ELIGIBILITY_CHECKS_INCOMPLETE", "PARTICIPATION_NOT_ACTIVATED"] }
 }
@@ -98,6 +99,7 @@ An identifier is unique by kind, issuing country, jurisdiction, issuing authorit
 | `partyId` | The canonical trading party the account may act for now, else **null** |
 | `representative` | `required` for a company account; `authorized` only with active membership and established authority |
 | `verified` | The party is established and its cases are approved |
+| `syntheticTest` | True only for a listed test account while the switch is on, on Test/Stage (D-299, D-362); `verified` may then rest on a test verification. Show such an account as a test |
 | `organizer`, `participant` | The only permission in the answer. `reasons` are for display; do not branch on them |
 
 No national identifier, document number, nationality, name or contact is returned.
@@ -113,12 +115,14 @@ No national identifier, document number, nationality, name or contact is returne
 | `FEE_DEBT_OVERDUE` | The party has an overdue platform-fee debt (section 4.3) |
 | `FEE_DEBT_UNKNOWN` | The state of the fee debts is not known now. It never means that a debt is overdue |
 | `LEGAL_TEXT_NOT_ACCEPTED` | The terms or the privacy policy in force are not accepted by this account. Never given while none is published |
-| `ELIGIBILITY_CHECKS_INCOMPLETE` | Always: manual restriction and Under Review have no source in identity yet |
-| `PARTICIPATION_NOT_ACTIVATED` | Always: D-138 is not activated. While it is given, the market services also refuse withdrawing an offer, stopping automatic bidding, declining an allocation, cancelling an opportunity and deleting a document (D-195) |
+| `ELIGIBILITY_CHECKS_INCOMPLETE` | Always, except for a listed test account: manual restriction and Under Review have no source in identity yet |
+| `PARTICIPATION_NOT_ACTIVATED` | Always, except for a listed test account: D-138 is not activated. While it is given, the market services also refuse withdrawing an offer, stopping automatic bidding, declining an allocation, cancelling an opportunity and deleting a document (D-195) |
 
 Errors: 401 `SERVICE_TOKEN_REJECTED`, 403 `SERVICE_CLIENT_REJECTED`, 404 `ACCOUNT_NOT_FOUND`, 503 `PARTICIPATION_CALLER_UNCONFIGURED` or `SERVICE_KEYS_UNAVAILABLE`.
 
 **Rules for the consumer.** Send the service token. Read the answer for every decision and never cache it. Treat any other status and an unknown `contractVersion` as "cannot be established" and answer 503. A null `partyId` is a valid answer: the account may read what every registered user may read (`kyc-eligibility.md` §4 and §9), its own lists are empty, and every command is refused with 403 `TRADING_PARTY_NOT_ESTABLISHED`. Send both roles to the same `partyId`.
+
+**Test accounts (D-299, D-362).** `SYNTHETIC_PARTICIPATION_ENABLED` is `"false"` in Compose. It counts only as exactly `"true"` with `HAMSU_APP_ENV=stage`; `identity-service` does not start with it anywhere else. It opens nothing by itself: the Super Admin lists an account for at most 30 days and verifies it as a test. Only an account whose mailbox is a test mailbox of the server can be listed. For such an account the two reasons that everybody has are left out and every other reason stays (`FEE_DEBT_UNKNOWN` too, so the fee-debt comparison has to run before such an account can take part). An account that has begun an identity verification cannot be listed, and no provider is ever asked about an account that was listed once. While the switch is on, no provider is asked about any account. With the switch off, or after its end, an entry and its test verification have no effect. Only persons can be verified as a test.
 
 ### 4.1 Resolution of a recorded id, version 1
 
@@ -356,11 +360,12 @@ The standing (section 4.5) and the participation context give the reasons `IDENT
 `GET /internal/identity/party-disclosure/{partyId}?opportunity_id=…&allocation_id=…&asking_party_id=…`, for `svc-competition-service` only, with the audience of section 4.5. The caller decides before the call that the disclosure is allowed; this service does not know the competition. The three ids are required and are the reason that is recorded.
 
 ```json
-{ "party_id": "22222222-2222-4222-8222-222222222222", "party_kind": "company", "name": null, "company_name": "Synthetic Co", "representative_name": "Synthetic Person", "contact_mobile": "+989120000000" }
+{ "party_id": "22222222-2222-4222-8222-222222222222", "party_kind": "company", "name": null, "company_name": "Synthetic Co", "representative_name": "Synthetic Person", "contact_mobile": "+989120000000", "synthetic_test": false }
 ```
 
 - A person has `name`, a company has `company_name` and `representative_name`. Nothing else about the party is given.
 - **The representative is the one active at the time of the read**, not the one who confirmed the result (OD-106). Without one now, `representative_name` and `contact_mobile` are null.
+- `synthetic_test` is true when the account behind the answer is or was a test account (D-362). The other side has to be shown that: `competition-service`, `contract-service` and the pages do not pass it on yet, and the switch for test accounts stays off until they do.
 - `contact_mobile` is a verified number. Null with status 200 means that none is verified.
 - `400 SAME_PARTY` when a party asks about itself. `404 PARTY_NOT_FOUND`, `409 PARTY_HOLDER_UNCLEAR` (also for a person whose account is disabled), any other status and no answer mean that nothing is shown.
 - Every answer leaves one permanent row in `party_disclosure_access`, written in the same transaction: no record, no answer. The row holds neither name nor number.

@@ -583,7 +583,7 @@
     "IDENTITY_UNAVAILABLE": "Your session could not be checked right now. Try again shortly.",
     "PARTICIPATION_CONTEXT_UNAVAILABLE": "Your account could not be checked right now. Try again shortly.",
     "TRADING_PARTY_NOT_ESTABLISHED": "Your account does not have access to this yet. See your verification status.",
-    "PARTICIPATION_NOT_ALLOWED": "Your account cannot submit offers now. See your verification status.",
+    "PARTICIPATION_NOT_ALLOWED": "Your account cannot take part in transactions now.",
     "ORGANIZER_NOT_ALLOWED": "Your account cannot create or publish opportunities now. See your verification status.",
     "ORGANIZER_CANNOT_PARTICIPATE": "You organize this opportunity and cannot submit an offer in it.",
     "RULES_NOT_ACCEPTED": "The competition rules changed. Reload the page and accept the current rules.",
@@ -827,5 +827,11 @@
     "verification": "Verification status",
     "participation": "Taking part is not possible for now.",
     "opportunitiesEmpty": "Creating opportunities is not active yet."
-  }
+  },
+  "testNotActive": {
+    "title": "Submitting is not active for your account",
+    "body": "The forms are open for viewing only. An opportunity, offer or confirmation that you send is not accepted, whatever your verification status is."
+  },
+  "testAccount": "Test account",
+  "testEnvironment": "This is a test environment. Enter synthetic data only; nothing here creates a real commitment or has a financial effect."
 }

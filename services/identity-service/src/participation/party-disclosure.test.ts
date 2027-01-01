@@ -63,7 +63,7 @@ async function run() {
   // A person: the name, and the number only once it is verified.
   const user = await account("iranian_individual", "Synthetic", "Person");
   const one = await person(user, "iranian_individual_kyc");
-  const answer = { party_id: one.party, party_kind: "person", name: "Synthetic Person", company_name: null, representative_name: null };
+  const answer = { party_id: one.party, party_kind: "person", name: "Synthetic Person", company_name: null, representative_name: null, synthetic_test: false };
   await mobile(user, "+989120000001", false);
   assert.deepEqual(await read(one.party), { ...answer, contact_mobile: null });
   await query(`UPDATE mobile_contact SET access_verified_at = NOW() WHERE user_account_id = $1`, [user]);
@@ -110,7 +110,7 @@ async function run() {
   await assert.rejects(read(uuidv4()), NotFoundException);
   assert.equal(await records(), before, "no answer, no record");
   await query(`UPDATE organization SET trading_party_id = $2 WHERE organization_id = $1`, [org, company]);
-  const companyAnswer = { party_id: company, party_kind: "company", name: null, company_name: "Synthetic Co" };
+  const companyAnswer = { party_id: company, party_kind: "company", name: null, company_name: "Synthetic Co", synthetic_test: false };
   assert.deepEqual(await read(company), { ...companyAnswer, representative_name: null, contact_mobile: null });
   await mobile(await represent(org, "First Representative"), "+989120000002", true);
   assert.deepEqual(await read(company), { ...companyAnswer, representative_name: "First Representative", contact_mobile: "+989120000002" });

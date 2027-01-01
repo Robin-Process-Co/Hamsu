@@ -19,6 +19,7 @@ import {
   issueRegistrationContinuation,
   revokeRegistrationContinuation,
 } from "./registration-continuation";
+import { requireMayRegister } from "./registration-limit";
 import { accountCategoryOf, legalEntityColumns, pickRegistrationFields } from "./registration-payload";
 
 /** Purpose binding for registration email OTP (§4.3 / §5.2). */
@@ -51,6 +52,7 @@ export class RegistrationService {
   async start(body: StartRegistrationDto) {
     const legalVersions = await versionsForRegistration(body);
     const email = body.email.trim().toLowerCase();
+    requireMayRegister(email);
     const isIranian =
       body.category === "individual" && body.individualOrigin === "iranian";
 
@@ -192,6 +194,7 @@ export class RegistrationService {
       );
     }
 
+    requireMayRegister(req.email);
     // The texts may have changed since the box was ticked, and a request from before a publication names none.
     const accepted = await versionsForRegistration(req.payload);
     const passwordHash = await hashPassword(input.password);

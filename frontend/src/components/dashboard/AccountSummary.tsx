@@ -2,7 +2,7 @@ import { useTranslation } from "next-i18next/pages";
 import type { SessionMeResponse } from "@/lib/auth/api";
 import type { WorkspaceInfo } from "@/lib/navigation/workspace";
 import { DashboardSection } from "./DashboardSection";
-import { isKnownLifecycle } from "./dashboardModel";
+import { isKnownLifecycle, testAccountState } from "./dashboardModel";
 import styles from "./dashboard.module.css";
 
 /** Account facts from `session/me`. The email is an identifier here, not a display name. */
@@ -11,6 +11,7 @@ export function AccountSummary({ me, workspace }: { me: SessionMeResponse; works
   const lifecycle = isKnownLifecycle(me.registrationLifecycle)
     ? t(`dashboard:lifecycleValue.${me.registrationLifecycle}`)
     : me.registrationLifecycle;
+  const test = testAccountState(me);
   return (
     <DashboardSection id="account" title={t("dashboard:accountTitle")}>
       <dl className={styles.facts}>
@@ -30,6 +31,12 @@ export function AccountSummary({ me, workspace }: { me: SessionMeResponse; works
           <dt>{t("dashboard:accountStatus")}</dt>
           <dd>{lifecycle}</dd>
         </div>
+        {test ? (
+          <div>
+            <dt>{t("dashboard:testAccount.label")}</dt>
+            <dd>{t(`dashboard:testAccount.${test}`)}</dd>
+          </div>
+        ) : null}
         <div>
           <dt>{t("dashboard:accountMobile")}</dt>
           <dd>

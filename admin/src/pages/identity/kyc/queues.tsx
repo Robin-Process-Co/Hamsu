@@ -31,6 +31,8 @@ type QueueItem = {
   updatedAt: string;
   /** One reviewer has approved; the case waits for a different one. */
   awaitingSecondApproval?: boolean;
+  /** Listed as a test account now or before (D-362). */
+  syntheticTest?: boolean;
 };
 
 const KINDS = ["iranian_individual_kyc", "company_kyb", "ceo_kyc", "authority"] as const;
@@ -208,6 +210,7 @@ export default function KycQueuesPage() {
                             <span className={records.sub}>
                               <bdi dir="ltr">{row.emailMasked}</bdi>
                             </span>
+                            {row.syntheticTest ? <span className={records.sub}>حساب آزمایشی</span> : null}
                           </td>
                           <td role="cell">{label(KYC_KIND_LABELS, row.caseKind)}</td>
                           <td role="cell">

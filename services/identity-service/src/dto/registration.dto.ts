@@ -15,6 +15,7 @@ import {
   ValidateIf,
   ValidateNested,
 } from "class-validator";
+import { IsPlainAddress } from "../validation/mailbox";
 import { IsCountryCode, IsIranianMobile, IsIranianNationalId, IsPasswordPolicy, IsPastIsoDate } from "../validation/validators";
 import { COMPANY_TYPES, REGISTRATION_NUMBER_PATTERN, type CompanyType } from "../validation/legal-entity";
 
@@ -38,6 +39,7 @@ export class StartRegistrationDto {
 
   @ApiProperty({ maxLength: 254, example: "user@example.com" })
   @IsEmail()
+  @IsPlainAddress()
   @MaxLength(254)
   email!: string;
 

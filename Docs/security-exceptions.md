@@ -6,7 +6,7 @@
 Machine-readable allowlists:
 
 - Keycloak: `infra/security/keycloak-trivy-exception.json` (enforced by `dependency-security.yml`)
-- Vault: `infra/security/vault-trivy-exception.json` (enforced by `dependency-security.yml`; **separate** from Keycloak)
+- Vault: none. The image is scanned on the strict path.
 
 Matching is **vulnerability ID + package + target class** (plus installed version and file path when a row records them) from the raw scan — an ID alone does not waive a new occurrence.
 
@@ -139,7 +139,8 @@ The two records below name the former image digest. It stays in use on a server 
 | Field | Value |
 |---|---|
 | Exception ID | `SE-132-VAULT-2.2.2-18c03dcc` |
-| Status | **approved** (active) |
+| Status | **superseded** 2026-12-31 (was approved): the pin is now `hashicorp/vault:2.2.3`, which has no fixable finding. Its allowlist file and enforcer were removed. The former image stays in use on a server until its upgrade; this record is not extended. |
+| Hosts | Upgraded on Iran Stage 2027-01-01 ([deploy run 53092736015](https://github.com/Robin-Process-Co/Hamsu/actions/runs/53092736015)). The one remaining host keeps the former image until its upgrade, which awaits the owner. |
 | Component | HashiCorp Vault (SMTP overlay container image) |
 | Exact digest | `hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4` |
 | Evidence (raw CI scan) | [dependency-security run 49293026610](https://github.com/Robin-Process-Co/Hamsu/actions/runs/49293026610) / [vault job 151665102720](https://github.com/Robin-Process-Co/Hamsu/actions/runs/49293026610/job/151665102720) (2026-12-14). Policy: Trivy `ignore-unfixed: true`. |

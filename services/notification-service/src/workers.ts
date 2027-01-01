@@ -6,7 +6,7 @@ import {
 } from "./alerts/scanner";
 import { applySyncAlert, escalateUnacknowledged, sendDueReminders } from "./alerts/incidents";
 import { dispatchDue } from "./delivery/dispatcher";
-import { outboxSender } from "./infra/outbox";
+import { outboxSender, warnOverdueEvents } from "./infra/outbox";
 import { smtpEmail } from "./delivery/email";
 import { finnotechSms } from "./delivery/finnotech";
 import { fallbackSms, reconcileSms, selectedSms } from "./delivery/sms-providers";
@@ -79,6 +79,7 @@ export function startWorkers(): () => Promise<void> {
     await step("escalations", recordEscalations);
     await step("escalation-messages", sendEscalations);
     await step("outbox", outbox.tick);
+    await step("outbox-waiting", warnOverdueEvents);
     if (marketNoticesEnabled()) await step("market_replay", () => replayDeferred(httpRecipientsPort));
     if (attachmentPorts()) await step("rescan", () => rescanDue());
     if (Date.now() - cleanedAt >= CLEAN_EVERY_MS) {
