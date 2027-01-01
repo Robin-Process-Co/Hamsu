@@ -21,7 +21,11 @@ const versionOf = (r: Row): ReasonTextVersion => ({
 
 /** Every reason of the list with the version in force (null: none entered) and its earlier versions, newest first. */
 export async function readReasonTexts(): Promise<Array<{ code: RejectionReason; inForce: ReasonTextVersion | null; versions: ReasonTextVersion[] }>> {
-  const rows = await query<Row>(`SELECT ${COLUMNS} FROM receipt_rejection_reason_text_version ORDER BY version_no DESC LIMIT 600`);
+  // The newest 50 of each reason: many entries for one reason never hide the versions of another.
+  const rows = await query<Row>(
+    `SELECT ${COLUMNS} FROM (SELECT v.*, row_number() OVER (PARTITION BY reason_code ORDER BY version_no DESC) AS recent FROM receipt_rejection_reason_text_version v) ranked
+      WHERE recent <= 50 ORDER BY version_no DESC`,
+  );
   return REJECTION_REASONS.map((code) => {
     const versions = rows.filter((r) => r.reason_code === code).map(versionOf);
     return { code, inForce: versions[0] ?? null, versions };
@@ -41,7 +45,7 @@ export async function shownReasonTexts(): Promise<Map<RejectionReason, ShownReas
 function textOf(value: unknown, name: string): string | null {
   if (value === null) return null;
   const text = typeof value === "string" ? value.replace(/\r\n/g, "\n").trim() : "";
-  if (text.length < 1 || text.length > 500 || /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200b\u200d-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/.test(text)) {
+  if (text.length < 1 || text.length > 500 || /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u00ad\u061c\u200b\u200d-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/.test(text)) {
     throw badRequest("REASON_TEXT_INVALID", `${name} must be 1 to 500 characters without control or invisible formatting characters (ZWNJ allowed), or null for the text of the page`, { field: name });
   }
   return text;

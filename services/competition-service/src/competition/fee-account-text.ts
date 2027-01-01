@@ -67,9 +67,9 @@ export async function enterFeeAccountText(actorId: string, input: FeeAccountText
   if (input.text !== null) {
     const text = typeof input.text === "string" ? input.text.replace(/\r\n/g, "\n").trim() : "";
     // Line breaks are part of such a text. Refused: other control characters, and the invisible characters that can
-    // reorder or hide what is read (bidirectional overrides and isolates, marks, zero-width characters, line and
+    // reorder or hide what is read (bidirectional overrides and isolates, marks, zero-width characters, the soft hyphen, line and
     // paragraph separators), because they can disguise an account number. ZWNJ stays: Persian needs it.
-    if (text.length < 1 || text.length > 2000 || /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200b\u200d-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/.test(text)) {
+    if (text.length < 1 || text.length > 2000 || /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u00ad\u061c\u200b\u200d-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/.test(text)) {
       throw badRequest("FEE_ACCOUNT_TEXT_INVALID", "text must be 1 to 2000 characters without control or invisible formatting characters, or null to take the text away");
     }
     body = text;
@@ -99,8 +99,9 @@ export async function enterFeeAccountText(actorId: string, input: FeeAccountText
        RETURNING version_no::text, body, test_content, entered_by, entered_at`,
       [body, input.testContent, actorId, clock.iso], db,
     ))[0];
-    // The record for the audit trail (D-199 item 3): who entered which version, and of which kind. The text itself
-    // stays in this service's table; the event carries its SHA-256 digest, so a record can be matched to a version.
+    // An event per version: who entered which version, and of which kind. The text itself stays in this service's
+    // table; the event carries its SHA-256 digest, so it can be matched to a version. This is not yet the audit record
+    // of D-199 item 3: no service reads these events today, so that requirement stays open.
     await enqueueEvent(db, {
       eventType: "fee.account_text_changed",
       aggregateId: randomUUID(),
