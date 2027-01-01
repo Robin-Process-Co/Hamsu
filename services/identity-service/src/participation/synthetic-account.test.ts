@@ -23,11 +23,11 @@ const code = (work: Promise<unknown>) => work.then(() => "ok", (err) => {
   return (err.getResponse() as { code: string }).code;
 });
 
-async function account(category = "iranian_individual"): Promise<string> {
+async function account(category = "iranian_individual", mailbox = "tester+"): Promise<string> {
   const id = uuidv4();
   await query(
     `INSERT INTO user_account (user_account_id, account_category, email, registration_lifecycle, status, is_foreign, created_at, updated_at)
-     VALUES ($1,$3,$2,'active_restricted','active',FALSE,NOW(),NOW())`, [id, `${id}@example.test`, category]);
+     VALUES ($1,$3,$2,'active_restricted','active',FALSE,NOW(),NOW())`, [id, `${mailbox}${id}@example.test`, category]);
   return id;
 }
 /** What a really approved person has. */
@@ -66,6 +66,11 @@ async function run() {
   assert.equal(await code(add(test)), "TEST_ACCOUNTS_CLOSED");
   Object.assign(process.env, { HAMSU_APP_ENV: "stage", SYNTHETIC_PARTICIPATION_ENABLED: "true" });
 
+  // ---- only a test mailbox of this server: nobody without the list, and nobody who registered with another address ----
+  assert.equal(await code(add(test)), "TEST_ACCOUNT_REFUSED", "no mailbox is named");
+  process.env.REGISTRATION_TEST_MAILBOXES = "tester@example.test";
+  assert.equal(await code(add(await account("iranian_individual", "somebody-"))), "TEST_ACCOUNT_REFUSED");
+
   // ---- the list opens exactly the two reasons that everybody has ----
   const first = await add(test);
   assert.equal(await code(add(test)), "TEST_ACCOUNT_LISTED");
@@ -86,6 +91,9 @@ async function run() {
   assert.deepEqual([(await query(`SELECT 1 FROM verification_case WHERE user_account_id = $1`, [test])).rowCount,
     (await query(`SELECT 1 FROM trading_party_identifier WHERE trading_party_id = $1`, [party])).rowCount], [0, 0]);
   await verified(plain);
+  // The fee-debt gate holds for a test account as well: nothing was compared yet.
+  assert.deepEqual(await reasons(test), ["FEE_DEBT_UNKNOWN"]);
+  await query(`UPDATE fee_debt_sync SET compared_at = NOW()`);
   const open = await contexts.forAccount(test);
   assert.deepEqual([open.syntheticTest, open.organizer, open.participant], [true, { allowed: true, reasons: [] }, { allowed: true, reasons: [] }]);
   const closed = await contexts.forAccount(plain);

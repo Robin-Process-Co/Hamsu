@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, NotFoundException } from "@nestjs/common";
 import { query, withTransaction } from "../db";
+import { mayRegister } from "../registration-limit";
 
 export const MAX_TEST_DAYS = 30;
 type Environment = Record<string, string | undefined>;
@@ -79,8 +80,9 @@ export async function testAccounts() {
 }
 
 /**
- * Lists an account. One that has begun a verification, was asked about at a provider or consented to it may belong to a
- * real person and is refused. An account that was listed before may be listed again.
+ * Lists an account. Only one whose mailbox is a test mailbox of this server, as for registration: any other may belong to
+ * a real person, also when it was registered before that limit. One that has begun a verification, was asked about at a
+ * provider or consented to it is refused too, unless it was listed before.
  */
 export async function addTestAccount(operatorId: string, input: { userAccountId: string; days: number; reason: string }) {
   const reason = written(input.reason);
@@ -89,8 +91,8 @@ export async function addTestAccount(operatorId: string, input: { userAccountId:
   }
   return withTransaction(async (client) => {
     // A provider attempt references this row, so none can begin between the check below and the entry.
-    const account = await client.query<{ status: string }>(
-      `SELECT status FROM user_account WHERE user_account_id = $1 FOR UPDATE`, [input.userAccountId]);
+    const account = await client.query<{ email: string }>(
+      `SELECT email FROM user_account WHERE user_account_id = $1 FOR UPDATE`, [input.userAccountId]);
     if (!account.rows[0]) throw new NotFoundException({ code: "ACCOUNT_NOT_FOUND", message: "Account not found" });
     const { rows: [state] } = await client.query<{ listed: boolean; current: boolean; real: boolean }>(
       `SELECT EXISTS (SELECT 1 FROM synthetic_test_account WHERE user_account_id = $1) AS listed,
@@ -99,6 +101,9 @@ export async function addTestAccount(operatorId: string, input: { userAccountId:
                 OR EXISTS (SELECT 1 FROM provider_call_attempt WHERE user_account_id = $1)
                 OR EXISTS (SELECT 1 FROM identity_consent_acceptance WHERE user_account_id = $1)) AS real`, [input.userAccountId]);
     if (state.current) throw new ConflictException({ code: "TEST_ACCOUNT_LISTED", message: "This account is already listed" });
+    if (!mayRegister(account.rows[0].email)) {
+      throw new ConflictException({ code: "TEST_ACCOUNT_REFUSED", message: "The mailbox of this account is not a test mailbox of this server" });
+    }
     if (!state.listed && state.real) {
       throw new ConflictException({ code: "TEST_ACCOUNT_REFUSED", message: "This account has begun an identity verification and may belong to a real person" });
     }

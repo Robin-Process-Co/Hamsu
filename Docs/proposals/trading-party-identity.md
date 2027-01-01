@@ -122,7 +122,7 @@ Errors: 401 `SERVICE_TOKEN_REJECTED`, 403 `SERVICE_CLIENT_REJECTED`, 404 `ACCOUN
 
 **Rules for the consumer.** Send the service token. Read the answer for every decision and never cache it. Treat any other status and an unknown `contractVersion` as "cannot be established" and answer 503. A null `partyId` is a valid answer: the account may read what every registered user may read (`kyc-eligibility.md` §4 and §9), its own lists are empty, and every command is refused with 403 `TRADING_PARTY_NOT_ESTABLISHED`. Send both roles to the same `partyId`.
 
-**Test accounts (D-299, D-362).** `SYNTHETIC_PARTICIPATION_ENABLED` is `"false"` in Compose. It counts only as exactly `"true"` with `HAMSU_APP_ENV=stage`; `identity-service` does not start with it anywhere else. It opens nothing by itself: the Super Admin lists an account for at most 30 days and verifies it as a test. For such an account the two reasons that everybody has are left out and every other reason stays. An account that has begun an identity verification cannot be listed, and no provider is ever asked about an account that was listed once. While the switch is on, no provider is asked about any account. With the switch off, or after its end, an entry and its test verification have no effect. Only persons can be verified as a test.
+**Test accounts (D-299, D-362).** `SYNTHETIC_PARTICIPATION_ENABLED` is `"false"` in Compose. It counts only as exactly `"true"` with `HAMSU_APP_ENV=stage`; `identity-service` does not start with it anywhere else. It opens nothing by itself: the Super Admin lists an account for at most 30 days and verifies it as a test. Only an account whose mailbox is a test mailbox of the server can be listed. For such an account the two reasons that everybody has are left out and every other reason stays (`FEE_DEBT_UNKNOWN` too, so the fee-debt comparison has to run before such an account can take part). An account that has begun an identity verification cannot be listed, and no provider is ever asked about an account that was listed once. While the switch is on, no provider is asked about any account. With the switch off, or after its end, an entry and its test verification have no effect. Only persons can be verified as a test.
 
 ### 4.1 Resolution of a recorded id, version 1
 
@@ -365,7 +365,7 @@ The standing (section 4.5) and the participation context give the reasons `IDENT
 
 - A person has `name`, a company has `company_name` and `representative_name`. Nothing else about the party is given.
 - **The representative is the one active at the time of the read**, not the one who confirmed the result (OD-106). Without one now, `representative_name` and `contact_mobile` are null.
-- `synthetic_test` is true when the account behind the answer is or was a test account (D-362). The other side is shown that.
+- `synthetic_test` is true when the account behind the answer is or was a test account (D-362). The other side has to be shown that: `competition-service`, `contract-service` and the pages do not pass it on yet, and the switch for test accounts stays off until they do.
 - `contact_mobile` is a verified number. Null with status 200 means that none is verified.
 - `400 SAME_PARTY` when a party asks about itself. `404 PARTY_NOT_FOUND`, `409 PARTY_HOLDER_UNCLEAR` (also for a person whose account is disabled), any other status and no answer mean that nothing is shown.
 - Every answer leaves one permanent row in `party_disclosure_access`, written in the same transaction: no record, no answer. The row holds neither name nor number.
