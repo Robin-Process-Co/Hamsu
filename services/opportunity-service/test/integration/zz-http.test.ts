@@ -234,6 +234,106 @@ test("http internal: commands without an approved permission key are refused for
   assert.equal(anonymous.status, 401);
 });
 
+test("http internal D-362: approve and reject open on Stage with its setting only, for the Super Admin and for opportunities of listed test accounts", async () => {
+  await fresh();
+  const { requireStageReviewSetting, stageReviewOpen } = require("../../src/infra/stage-review");
+  // The setting: the exact word, on Stage only; any other combination that is not "off" stops the start.
+  assert.deepEqual([
+    stageReviewOpen({}), stageReviewOpen({ HAMSU_APP_ENV: "stage" }), stageReviewOpen({ HAMSU_APP_ENV: "stage", STAGE_OPPORTUNITY_REVIEW_ENABLED: "TRUE" }),
+    stageReviewOpen({ HAMSU_APP_ENV: "production", STAGE_OPPORTUNITY_REVIEW_ENABLED: "true" }), stageReviewOpen({ STAGE_OPPORTUNITY_REVIEW_ENABLED: "true" }),
+    stageReviewOpen({ HAMSU_APP_ENV: "stage", STAGE_OPPORTUNITY_REVIEW_ENABLED: "true" }),
+  ], [false, false, false, false, false, true]);
+  for (const env of [{}, { HAMSU_APP_ENV: "production", STAGE_OPPORTUNITY_REVIEW_ENABLED: "false" }, { HAMSU_APP_ENV: "stage", STAGE_OPPORTUNITY_REVIEW_ENABLED: "true" }]) requireStageReviewSetting(env);
+  for (const env of [{ HAMSU_APP_ENV: "production", STAGE_OPPORTUNITY_REVIEW_ENABLED: "true" }, { STAGE_OPPORTUNITY_REVIEW_ENABLED: "true" }, { HAMSU_APP_ENV: "stage", STAGE_OPPORTUNITY_REVIEW_ENABLED: "yes" }, { HAMSU_APP_ENV: "stage", STAGE_OPPORTUNITY_REVIEW_ENABLED: "" }]) {
+    assert.throws(() => requireStageReviewSetting(env), /Stage only/, JSON.stringify(env));
+  }
+
+  const submitted = async (name: string): Promise<string> => {
+    account(name);
+    const created = await call("/api/v1/opportunities", { method: "POST", session: name, key: randomUUID(), body: draftInput() });
+    await call(`/api/v1/opportunities/${created.body.opportunityId}/submit`, { method: "POST", session: name, headers: { "if-match": "1" } });
+    assert.equal(await state(created.body.opportunityId), "Pending approval");
+    return created.body.opportunityId;
+  };
+  const real = await submitted("real");
+  const test1 = await submitted("testa");
+  const test2 = await submitted("testb");
+  accounts.get("testa")!.context.syntheticTest = true;
+  accounts.get("testb")!.context.syntheticTest = true;
+  const SUPER = { realm_access: { roles: ["super_admin"] } };
+  const superAdmin = (permission: string, claims: object = {}) => realm.headers(permission, { ...SUPER, ...claims });
+  const approve = (id: string, headers: Record<string, string>) => call(`/internal/marketplace/opportunities/${id}/approve`, { method: "POST", headers });
+  const reject = (id: string, headers: Record<string, string>) => call(`/internal/marketplace/opportunities/${id}/reject`, { method: "POST", headers, body: { reason: "Not acceptable" } });
+  const saved = [process.env.HAMSU_APP_ENV, process.env.STAGE_OPPORTUNITY_REVIEW_ENABLED];
+  try {
+    // Every server but Stage, and Stage without the exact word: refused for the Super Admin too.
+    for (const [environment, setting] of [[undefined, undefined], ["stage", undefined], ["stage", "false"], ["production", "true"], ["development", "true"], ["stage", "TRUE"]] as const) {
+      for (const [name, value] of [["HAMSU_APP_ENV", environment], ["STAGE_OPPORTUNITY_REVIEW_ENABLED", setting]] as const) {
+        if (value === undefined) delete process.env[name]; else process.env[name] = value;
+      }
+      for (const res of [await approve(test1, superAdmin("opportunity:approve")), await reject(test1, superAdmin("opportunity:reject"))]) {
+        assert.deepEqual([res.status, res.body.code], [403, "PERMISSION_KEY_NOT_APPROVED"], `${environment} ${setting}`);
+      }
+    }
+    process.env.HAMSU_APP_ENV = "stage";
+    process.env.STAGE_OPPORTUNITY_REVIEW_ENABLED = "true";
+
+    // Another permission, and an operator who is not the Super Admin whatever is stated.
+    for (const permission of ["opportunity:review", "opportunity:reject", "opportunity:cancel", "super_admin", "*"]) {
+      assert.deepEqual([(await approve(test1, superAdmin(permission))).body.code], ["PERMISSION_KEY_NOT_APPROVED"], permission);
+    }
+    assert.equal((await reject(test1, superAdmin("opportunity:approve"))).body.code, "PERMISSION_KEY_NOT_APPROVED");
+    for (const res of [await approve(test1, realm.headers("opportunity:approve")), await reject(test1, realm.headers("opportunity:reject", { realm_access: { roles: ["admin", "approver"] } })),
+      await approve(test1, { ...realm.headers("opportunity:approve"), "x-admin-role": "super_admin" })]) {
+      assert.deepEqual([res.status, res.body.code], [403, "SUPER_ADMIN_ONLY"]);
+    }
+    // No tokens: no answer about keys.
+    assert.equal((await call(`/internal/marketplace/opportunities/${test1}/approve`, { method: "POST", headers: { "x-admin-permission": "opportunity:approve" } })).status, 401);
+
+    // An opportunity of an account that is not a listed test account is never decided here; no answer of identity is a refusal too.
+    for (const res of [await approve(real, superAdmin("opportunity:approve")), await reject(real, superAdmin("opportunity:reject"))]) {
+      assert.deepEqual([res.status, res.body.code], [403, "SYNTHETIC_ACCOUNT_REQUIRED"]);
+    }
+    const known = accounts.get("testa")!;
+    accounts.delete("testa");
+    assert.deepEqual([(await approve(test1, superAdmin("opportunity:approve"))).status, (await approve(test1, superAdmin("opportunity:approve"))).body.code], [503, "SYNTHETIC_STANDING_UNAVAILABLE"]);
+    accounts.set("testa", known);
+    // The test account now acts for another party than the organizer of the opportunity: refused.
+    const party = known.context.partyId;
+    known.context.partyId = randomUUID();
+    assert.equal((await approve(test1, superAdmin("opportunity:approve"))).body.code, "SYNTHETIC_ACCOUNT_REQUIRED");
+    known.context.partyId = party;
+    assert.equal((await approve(randomUUID(), superAdmin("opportunity:approve"))).status, 404);
+    // D-018 stands: never the organizer's own account.
+    assert.equal((await approve(test1, superAdmin("opportunity:approve", { sub: known.accountId }))).body.code, "SELF_APPROVAL_FORBIDDEN");
+    assert.deepEqual([await state(real), await state(test1), await state(test2), await count("opportunity_approval")], ["Pending approval", "Pending approval", "Pending approval", 0]);
+
+    // The decision: recorded with the operator of the token; an operator token works once.
+    const once = superAdmin("opportunity:approve");
+    const approved = await approve(test1, once);
+    assert.equal(approved.status, 200, JSON.stringify(approved.body));
+    assert.deepEqual([approved.body.state, approved.body.approvals], [await state(test1), 1]);
+    assert.notEqual(await state(test1), "Pending approval");
+    assert.deepEqual([(await approve(test2, once)).status, (await approve(test2, once)).body.code], [409, "OPERATOR_TOKEN_REPLAYED"]);
+    const rejected = await reject(test2, superAdmin("opportunity:reject"));
+    assert.equal(rejected.status, 200, JSON.stringify(rejected.body));
+    assert.notEqual(await state(test2), "Pending approval");
+    assert.deepEqual(
+      await query("SELECT opportunity_id, approver_actor_id, decision FROM opportunity_approval ORDER BY decision"),
+      [{ opportunity_id: test1, approver_actor_id: "operator-7", decision: "approved" }, { opportunity_id: test2, approver_actor_id: "operator-7", decision: "rejected" }],
+    );
+    assert.equal(await state(real), "Pending approval");
+
+    // Switched off again: closed at once.
+    process.env.STAGE_OPPORTUNITY_REVIEW_ENABLED = "false";
+    assert.equal((await approve(real, superAdmin("opportunity:approve"))).body.code, "PERMISSION_KEY_NOT_APPROVED");
+  } finally {
+    for (const [i, name] of ["HAMSU_APP_ENV", "STAGE_OPPORTUNITY_REVIEW_ENABLED"].entries()) {
+      if (saved[i] === undefined) delete process.env[name]; else process.env[name] = saved[i];
+    }
+  }
+});
+
 test("http internal: administrative cancellation works with the approved key and needs a reason (D-075)", async () => {
   await fresh();
   account("org");

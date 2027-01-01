@@ -6,9 +6,12 @@ import { setupOpenApi, stopOnSignals } from "@hamsu/shared";
 import { AppModule } from "./app.module";
 import { useUploadParser } from "./http/documents.controller";
 import { closePool } from "./infra/db";
+import { requireStageReviewSetting } from "./infra/stage-review";
 import { startWorkers } from "./workers";
 
 async function bootstrap() {
+  // A wrong word, or the setting on outside Stage, stops the start (D-362).
+  requireStageReviewSetting();
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { logger: ["error", "warn", "log"] });
   useUploadParser(app);
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }));

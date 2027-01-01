@@ -6,6 +6,7 @@ import { requireUuid } from "../infra/errors";
 import { cancelByAdmin } from "../opportunity/lifecycle";
 import { adminDetail, adminList } from "../opportunity/queries";
 import { approveOpportunity, rejectOpportunity } from "../opportunity/review";
+import { requireSyntheticOrganizer } from "../opportunity/stage-review";
 import { ReasonDto } from "./dto";
 
 
@@ -13,8 +14,9 @@ import { ReasonDto } from "./dto";
  * Internal Admin commands for opportunities. `/internal/marketplace` is not a Kong route.
  *
  * The two reads need `opportunity:review` (D-191) and the cancellation `opportunity:cancel` (D-075).
- * Approve and reject are refused for every caller until an operator account is linked to a real
- * person (D-018).
+ * Approve and reject are refused for every caller (D-191), except on the Iranian Test/Stage
+ * server while its setting is on (D-362 item 1): there the Super Admin decides on opportunities of
+ * listed synthetic test accounts only. D-018 stands: nobody decides on an own opportunity.
  */
 @ApiTags("internal-marketplace")
 @ApiBearerAuth("bearer")
@@ -44,18 +46,22 @@ export class InternalOpportunitiesController {
 
   @Post(":id/approve")
   @HttpCode(200)
-  @ApiOperation({ summary: "Approve publication (fail-closed: permission key OPEN; D-018, D-020, D-022 guards)" })
+  @ApiOperation({ summary: "Approve publication (closed everywhere; Stage only by D-362: Super Admin, opportunity:approve, synthetic organizer; D-018, D-020, D-022 guards)" })
   async approve(@Headers() headers: HeaderBag, @Param("id") id: string) {
+    const opportunityId = requireUuid(id, "id");
     const { operatorId } = await authorizeCommand(headers, "opportunity.approve", "sensitive");
-    return approveOpportunity(requireUuid(id, "id"), operatorId, one(headers, "x-request-id") ?? null);
+    await requireSyntheticOrganizer(opportunityId);
+    return approveOpportunity(opportunityId, operatorId, one(headers, "x-request-id") ?? null);
   }
 
   @Post(":id/reject")
   @HttpCode(200)
-  @ApiOperation({ summary: "Reject with a recorded reason (fail-closed: permission key OPEN; D-019)" })
+  @ApiOperation({ summary: "Reject with a recorded reason (closed everywhere; Stage only by D-362: Super Admin, opportunity:reject, synthetic organizer; D-019)" })
   async reject(@Headers() headers: HeaderBag, @Param("id") id: string, @Body() body: ReasonDto) {
+    const opportunityId = requireUuid(id, "id");
     const { operatorId } = await authorizeCommand(headers, "opportunity.reject", "sensitive");
-    return rejectOpportunity(requireUuid(id, "id"), operatorId, body.reason.trim(), one(headers, "x-request-id") ?? null);
+    await requireSyntheticOrganizer(opportunityId);
+    return rejectOpportunity(opportunityId, operatorId, body.reason.trim(), one(headers, "x-request-id") ?? null);
   }
 
   @Post(":id/cancel")
