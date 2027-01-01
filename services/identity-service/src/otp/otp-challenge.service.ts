@@ -7,7 +7,7 @@ import {
 } from "@nestjs/common";
 import { v4 as uuidv4 } from "uuid";
 import type { PoolClient } from "pg";
-import { query, withTransaction } from "../db";
+import { query, queryOn, withTransaction } from "../db";
 import { generateOtpCode, hashOtp } from "../crypto";
 import { sendOtpEmail } from "../mail";
 import {
@@ -29,6 +29,7 @@ import {
   isChallengeExpired,
   isRestricted,
 } from "./otp-policy";
+import { requireTestRegistrationOpen } from "../legal/legal-text";
 import { requireMayRegister } from "../registration-limit";
 import { countedMailbox } from "../validation/mailbox";
 
@@ -360,8 +361,11 @@ export class OtpChallengeService {
     if (!deliveryAddress) {
       throw new BadRequestException({ code: "VALIDATION", message: "Challenge invalid" });
     }
-    // The list of test mailboxes may have changed since the first message.
-    if (prior.purpose === "registration_email_otp") requireMayRegister(deliveryAddress);
+    // Since the first message the list of test mailboxes may have changed, or registration on Stage was ended.
+    if (prior.purpose === "registration_email_otp") {
+      requireMayRegister(deliveryAddress);
+      await requireTestRegistrationOpen(queryOn(client));
+    }
 
     const scope: IssueScope = {
       purpose: prior.purpose,

@@ -11,6 +11,7 @@ import {
   LEGAL_DOCUMENT_KINDS, legalAcceptanceReport, legalDocumentText, legalDocuments, legalDocumentVersions, legalDraft, publishDraft, returnDraft, saveDraft,
   submitDraft, type LegalDocumentKind,
 } from "./legal-document";
+import { endTestRegistration } from "./legal-text";
 
 class KindDto {
   @ApiProperty({ enum: LEGAL_DOCUMENT_KINDS })
@@ -86,6 +87,14 @@ class ReturnDraftDto extends DraftStepDto {
   @IsString()
   @MinLength(1)
   @MaxLength(2000)
+  reason!: string;
+}
+
+class EndTestTextsDto {
+  @ApiProperty({ description: "Why registration on Test/Stage is ended; operators see it" })
+  @IsString()
+  @MaxLength(500)
+  @Matches(/\S/)
   reason!: string;
 }
 
@@ -198,5 +207,21 @@ export class LegalDocumentController {
   async publish(@Req() req: Request, @Body() body: PublishDraftDto) {
     const { operatorId, superAdmin } = await authorizeKeyedCommand(req.headers, "legal_text.publish", "sensitive");
     return publishDraft(operatorId, body, superAdmin);
+  }
+
+  @Post("end-test-texts")
+  @HttpCode(200)
+  @ApiOperation({
+    summary: "End registration on Test/Stage at once",
+    description:
+      "legal_text:publish. Every test text published so far stops counting (D-362): nobody registers there and no registration code is sent or sent again. Accounts stay. " +
+      "Publishing both test texts again opens registration. 409 TEST_TEXTS_CLOSED elsewhere.",
+  })
+  @ApiOkResponse({ description: "{ endedAt }" })
+  @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
+  @ApiConflictResponse({ type: IdentityErrorBodyDto })
+  async endTestTexts(@Req() req: Request, @Body() body: EndTestTextsDto) {
+    const { operatorId } = await authorizeKeyedCommand(req.headers, "legal_text.publish", "sensitive");
+    return endTestRegistration(operatorId, body.reason.trim());
   }
 }

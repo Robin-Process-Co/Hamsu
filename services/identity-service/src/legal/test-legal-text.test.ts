@@ -16,7 +16,7 @@ import {
 } from "./legal-document";
 import { LegalAcceptanceController } from "./legal.controller";
 import {
-  acceptLegalText, dueLegalTexts, legalAcceptances, legalText, legalTextVersions, ownTestText, recordRegistrationAcceptance, versionsForRegistration,
+  acceptLegalText, dueLegalTexts, endTestRegistration, legalAcceptances, legalText, legalTextVersions, ownTestText, recordRegistrationAcceptance, requireTestRegistrationOpen, versionsForRegistration,
 } from "./legal-text";
 import { publishConsent, publishLegalText, publishTestTexts } from "./legal-text.test-helper";
 
@@ -173,6 +173,33 @@ async function run() {
   } finally {
     await app.close();
   }
+
+  // ---- the stop: nobody registers and no code is sent until both texts are published again; accounts stay ----
+  const now3 = { ...said, termsVersion: "3", privacyVersion: "3" };
+  assert.deepEqual(await versionsForRegistration(now3), now3);
+  await requireTestRegistrationOpen();
+  for (const environment of ["production", "development", ""]) {
+    on(environment);
+    assert.equal(await code(endTestRegistration("operator", "Synthetic")), "TEST_TEXTS_CLOSED", environment);
+  }
+  on("production");
+  await requireTestRegistrationOpen(); // elsewhere it asks nothing
+  on("stage");
+  const due = await dueLegalTexts(tester);
+  await endTestRegistration("operator", "Synthetic stop");
+  const shut = async () => [await code(registration.texts("box@example.test")), await code(versionsForRegistration(now3)), await code(requireTestRegistrationOpen())];
+  assert.deepEqual(await shut(), Array(3).fill("LEGAL_TEXT_NOT_PUBLISHED"));
+  assert.deepEqual([await dueLegalTexts(tester), await asked(tester), (await legalAcceptances(tester)).accepted.length], [due, false, 4], "an account goes on as before");
+  assert.equal((await ownTestText(tester, "terms", "1"))?.version, "1");
+  const state = async () => (await legalDocuments("writer")).documents.filter((row) => row.kind.startsWith("test_")).map((row) => [row.inEffect, (row as { ended?: boolean }).ended]);
+  assert.deepEqual(await state(), [[false, true], [false, true]]);
+  assert.equal((await legalText("terms"))?.version, "1", "the real texts are untouched");
+  await publish("test_terms");
+  assert.deepEqual(await shut(), Array(3).fill("LEGAL_TEXT_NOT_PUBLISHED"), "one alone is none");
+  await publish("test_privacy");
+  assert.equal((await registration.texts("box@example.test")).terms.version, "4");
+  assert.deepEqual(await state(), [[true, false], [true, false]]);
+  for (const change of ["UPDATE test_registration_end SET reason = 'x'", "DELETE FROM test_registration_end", "TRUNCATE test_registration_end"]) await assert.rejects(query(change), change);
   console.log("test legal text tests passed");
 }
 

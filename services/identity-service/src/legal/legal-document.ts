@@ -269,8 +269,9 @@ export async function legalDocuments(operatorId: string) {
        (EXISTS (SELECT 1 FROM legal_document_revision r WHERE r.draft_id = d.draft_id AND r.written_by = $1)
         OR EXISTS (SELECT 1 FROM legal_document_event e WHERE e.draft_id = d.draft_id AND e.action = 'submitted' AND e.operator_id = $1)) AS author
      FROM legal_document_draft d WHERE d.status <> 'published'`, [operatorId]);
-  const versions = await query<{ kind: LegalDocumentKind; version_number: number; day: string; started: boolean; privacy_number: number | null }>(
-    `SELECT kind, version_number, to_char(valid_from, 'YYYY-MM-DD') AS day, started, privacy_number FROM (${VERSIONS}) v ORDER BY version_number DESC`);
+  const versions = await query<{ kind: LegalDocumentKind; version_number: number; day: string; started: boolean; privacy_number: number | null; ended: boolean }>(
+    `SELECT kind, version_number, to_char(valid_from, 'YYYY-MM-DD') AS day, started, privacy_number,
+       COALESCE(published_at <= (SELECT max(ended_at) FROM test_registration_end), FALSE) AS ended FROM (${VERSIONS}) v ORDER BY version_number DESC`);
   const policy = await query<{ number: number }>(`SELECT version_number AS number FROM (${LEGAL_TEXT_IN_FORCE}) t WHERE kind = 'privacy'`);
   const tests = await query(`SELECT 1 FROM (${TEST_TEXT_IN_FORCE}) t`);
   const shown = (row?: (typeof versions.rows)[number]) => (row ? { version: String(row.version_number), validFrom: row.day } : null);
@@ -285,6 +286,8 @@ export async function legalDocuments(operatorId: string) {
         next: shown(own.filter((row) => !row.started && row.version_number > (current?.version_number ?? 0)).slice(-1)[0]),
         /** Whether people are asked for it: terms and privacy count together, a consent only with the policy that it names. */
         inEffect: isTest(kind) ? tests.rows.length > 0 : Boolean(current && policy.rows[0] && (!isConsent(kind) || current.privacy_number === policy.rows[0].number)),
+        /** Only for a test text: registration on Stage was ended after it was published, so it counts no more. */
+        ...(isTest(kind) ? { ended: current?.ended === true } : {}),
         draft: draft
           ? { draftId: draft.draft_id, status: draft.status, revision: draft.revision, updatedAt: draft.updated_at.toISOString(), isAuthor: draft.author }
           : null,

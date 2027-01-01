@@ -736,7 +736,7 @@ async function run() {
     await attempt("Failed@example.test", "smtp_send_failed");
     assert.equal(await allowed("failed@example.test"), false, "three sent and two failed");
 
-    // On Stage a code is sent again only while the mailbox is on the list.
+    // On Stage a code is sent again only while the mailbox is on the list and the test texts are in force.
     {
       await sentBefore("listed@example.test", 1, 5);
       const { rows: [open] } = await query<{ challenge_id: string }>(
@@ -745,6 +745,8 @@ async function run() {
       try {
         Object.assign(process.env, { HAMSU_APP_ENV: "stage", REGISTRATION_TEST_MAILBOXES: "somebody@example.test" });
         await assert.rejects(otp.resend(open.challenge_id), (err: unknown) => isHttp(err, 403, "REGISTRATION_TEST_ONLY"));
+        process.env.REGISTRATION_TEST_MAILBOXES = "listed@example.test";
+        await assert.rejects(otp.resend(open.challenge_id), (err: unknown) => isHttp(err, 503, "LEGAL_TEXT_NOT_PUBLISHED"), "no test texts are in force");
       } finally {
         for (const [key, value] of Object.entries(before)) {
           if (value === undefined) delete process.env[key];
