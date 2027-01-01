@@ -157,19 +157,26 @@ function codeView(issued: Extract<IssuedCode, { kind: "code" }>) {
 type Listing = { listed: Set<string>; unread: Set<string> };
 type Hold = { clear: Set<string>; held: Map<string, string>; test: Set<string> | null; listing: Listing | null };
 async function standingNow(partyIds: string[]): Promise<Hold> {
-  const listing = syntheticOnly() ? await testStandingOf(partyIds) : null;
-  const test = listing === null ? null : (await readInvoiceIssuance()).enabled ? listing.listed : new Set<string>();
-  const hold: Hold = { clear: new Set(), held: new Map(), test, listing };
-  for (const partyId of new Set(partyIds)) {
-    try {
-      const answer = await partyStandingPort().standing(partyId);
-      if (answer.standing === "clear") hold.clear.add(partyId);
-      // The order of identity's reasons is not part of its contract: a reason that is referred wins.
-      else hold.held.set(partyId, answer.reasons.find((r) => REFERRED.has(r)) ?? answer.reasons[0]);
-    } catch {
-      // Unreadable counts as not clear: the establishment waits.
-    }
-  }
+  // Everything identity is asked is asked at the same time: these readings come before the transaction of
+  // a confirmation, and one after the other an identity that does not answer would cost its wait once for
+  // every party and could carry a confirmation past the end of its window.
+  const hold: Hold = { clear: new Set(), held: new Map(), test: null, listing: null };
+  const [listing] = await Promise.all([
+    syntheticOnly() ? testStandingOf(partyIds) : null,
+    ...[...new Set(partyIds)].map(async (partyId) => {
+      try {
+        const answer = await partyStandingPort().standing(partyId);
+        if (answer.standing === "clear") hold.clear.add(partyId);
+        // The order of identity's reasons is not part of its contract: a reason that is referred wins.
+        else hold.held.set(partyId, answer.reasons.find((r) => REFERRED.has(r)) ?? answer.reasons[0]);
+      } catch {
+        // Unreadable counts as not clear: the establishment waits.
+      }
+      return null;
+    }),
+  ]);
+  hold.listing = listing;
+  hold.test = listing === null ? null : (await readInvoiceIssuance()).enabled ? listing.listed : new Set<string>();
   return hold;
 }
 /**
