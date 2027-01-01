@@ -7,6 +7,7 @@ import { v4 as uuidv4 } from "uuid";
 import { query } from "../db";
 import { withProviderCall } from "../kyc/provider-call";
 import { closePool, resetIdentitySchemaForTests } from "../otp/otp-test-harness";
+import { acceptTestTexts, publishTestTexts } from "../legal/legal-text.test-helper";
 import { VerificationStatusService } from "../verification-status.service";
 import { ParticipationContextService } from "./participation-context.service";
 import { PartyDisclosureService } from "./party-disclosure";
@@ -23,11 +24,12 @@ const code = (work: Promise<unknown>) => work.then(() => "ok", (err) => {
   return (err.getResponse() as { code: string }).code;
 });
 
-async function account(category = "iranian_individual", mailbox = "tester+"): Promise<string> {
+async function account(category = "iranian_individual", mailbox = "tester+", withTestTexts = true): Promise<string> {
   const id = uuidv4();
   await query(
     `INSERT INTO user_account (user_account_id, account_category, email, registration_lifecycle, status, is_foreign, created_at, updated_at)
      VALUES ($1,$3,$2,'active_restricted','active',FALSE,NOW(),NOW())`, [id, `${mailbox}${id}@example.test`, category]);
+  if (withTestTexts) await acceptTestTexts(id);
   return id;
 }
 /** What a really approved person has. */
@@ -62,6 +64,7 @@ async function run() {
   }
 
   await resetIdentitySchemaForTests();
+  await publishTestTexts();
   const [test, plain] = [await account(), await account()];
   assert.equal(await code(add(test)), "TEST_ACCOUNTS_CLOSED");
   Object.assign(process.env, { HAMSU_APP_ENV: "stage", SYNTHETIC_PARTICIPATION_ENABLED: "true" });
@@ -70,6 +73,8 @@ async function run() {
   assert.equal(await code(add(test)), "TEST_ACCOUNT_REFUSED", "no mailbox is named");
   process.env.REGISTRATION_TEST_MAILBOXES = "tester@example.test";
   assert.equal(await code(add(await account("iranian_individual", "somebody-"))), "TEST_ACCOUNT_REFUSED");
+
+  assert.equal(await code(add(await account("iranian_individual", "tester+", false))), "TEST_ACCOUNT_REFUSED", "not registered with the test texts");
 
   // ---- the list opens exactly the two reasons that everybody has ----
   const first = await add(test);

@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, ServiceUnavailableException } from "@nestjs/common";
 import { query } from "../db";
+import { registrationLimited } from "../registration-limit";
 
 export const LEGAL_TEXT_KINDS = ["privacy", "terms"] as const;
 export type LegalTextKind = (typeof LEGAL_TEXT_KINDS)[number];
@@ -9,14 +10,38 @@ export type LegalText = { version: string; validFrom: string; sections: { fa: Se
 
 const TODAY = "(NOW() AT TIME ZONE 'Asia/Tehran')::date";
 
+/** The real texts, and the test texts of Test/Stage (D-362 item 3). The tables have the same columns and share no row. */
+type TextSet = { versions: string; acceptances: string };
+const REAL: TextSet = { versions: "legal_text_version", acceptances: "legal_text_acceptance" };
+const TEST: TextSet = { versions: "test_legal_text_version", acceptances: "test_legal_text_acceptance" };
+
+/** Test texts exist on Stage only. A service that does not know its environment has none. */
+export const testTextsOpen = (env: Record<string, string | undefined> = process.env): boolean => env.HAMSU_APP_ENV === "stage";
+
 /**
  * The terms and the privacy policy that are asked for: the newest version of each whose first day has come in Tehran. They
  * count only together (D-347); while one of them is missing this is empty, so nothing is asked, accepted or built on the other.
  */
-export const LEGAL_TEXT_IN_FORCE = `SELECT DISTINCT ON (kind) legal_text_version_id, kind, version_number, valid_from, sections
-  FROM legal_text_version WHERE valid_from <= ${TODAY}
-    AND (SELECT count(DISTINCT b.kind) FROM legal_text_version b WHERE b.valid_from <= ${TODAY}) = ${LEGAL_TEXT_KINDS.length}
+const inForce = (set: TextSet) => `SELECT DISTINCT ON (kind) legal_text_version_id, kind, version_number, valid_from, sections
+  FROM ${set.versions} WHERE valid_from <= ${TODAY}
+    AND (SELECT count(DISTINCT b.kind) FROM ${set.versions} b WHERE b.valid_from <= ${TODAY}) = ${LEGAL_TEXT_KINDS.length}
   ORDER BY kind, version_number DESC`;
+export const LEGAL_TEXT_IN_FORCE = inForce(REAL);
+export const TEST_TEXT_IN_FORCE = inForce(TEST);
+
+/** Where only test mailboxes register, they do it with the test texts and never with the real ones. */
+const registrationSet = (): TextSet => (registrationLimited() ? TEST : REAL);
+
+/** The test texts are for the accounts that were registered with them. Every other account, on Stage too, has only the real ones. */
+async function setOf(userAccountId: string, on: typeof query = query): Promise<TextSet> {
+  return testTextsOpen() && (await registeredWithTestTexts(userAccountId, on)) ? TEST : REAL;
+}
+
+export async function registeredWithTestTexts(userAccountId: string, on: typeof query = query): Promise<boolean> {
+  const { rows } = await on<{ known: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM ${TEST.acceptances} WHERE user_account_id = $1) AS known`, [userAccountId]);
+  return rows[0].known;
+}
 
 /** A published version whose first day has come: the one in force, or number `version`. Null if there is none. */
 export async function legalText(kind: LegalTextKind, version?: string): Promise<LegalText | null> {
@@ -43,21 +68,46 @@ const changed = () => new ConflictException({
   code: "LEGAL_TEXT_CHANGED", message: "The terms or the privacy policy have changed. Read the current texts and accept them again.",
 });
 
+const notPublished = () => new ServiceUnavailableException({
+  code: "LEGAL_TEXT_NOT_PUBLISHED", message: "Registration is not open yet: the terms and the privacy policy are not published",
+});
+
+/** Both test texts for the registration page. The caller has checked that the address is a test mailbox. */
+export async function testTextsForRegistration(): Promise<{ test: true; terms: LegalText; privacy: LegalText }> {
+  const rows = testTextsOpen() ? (await query<{ kind: LegalTextKind; version: string; valid_from: string; sections: LegalText["sections"] }>(
+    `SELECT kind, version_number::text AS version, to_char(valid_from, 'YYYY-MM-DD') AS valid_from, sections FROM (${TEST_TEXT_IN_FORCE}) t`)).rows : [];
+  const text = (kind: LegalTextKind): LegalText => {
+    const row = rows.find((entry) => entry.kind === kind);
+    if (!row) throw notPublished();
+    return { version: row.version, validFrom: row.valid_from, sections: { fa: row.sections.fa, en: row.sections.en } };
+  };
+  return { test: true, terms: text("terms"), privacy: text("privacy") };
+}
+
+/** The words of a test text that this account accepted or has to accept. Null for any other. */
+export async function ownTestText(userAccountId: string, kind: LegalTextKind, version: string): Promise<LegalText | null> {
+  const asked = (await setOf(userAccountId)) === TEST;
+  const { rows: [row] } = await query<{ valid_from: string; sections: LegalText["sections"] }>(
+    `SELECT to_char(v.valid_from, 'YYYY-MM-DD') AS valid_from, v.sections FROM ${TEST.versions} v
+     WHERE v.kind = $2 AND v.version_number = $3::int
+       AND (EXISTS (SELECT 1 FROM ${TEST.acceptances} a WHERE a.user_account_id = $1 AND a.legal_text_version_id = v.legal_text_version_id)
+         OR ($4::boolean AND v.legal_text_version_id IN (SELECT legal_text_version_id FROM (${TEST_TEXT_IN_FORCE}) t)))`,
+    [userAccountId, kind, version, asked]);
+  return row ? { version, validFrom: row.valid_from, sections: { fa: row.sections.fa, en: row.sections.en } } : null;
+}
+
 /**
  * What a new account accepts: the two texts in force, as the page showed them. Without both there is nothing to accept, so
  * nobody registers (D-347); an acceptance of a text that does not exist is never recorded.
  */
 export async function versionsForRegistration(shown: ShownTexts): Promise<AcceptedTexts> {
-  const { rows } = await query<{ kind: LegalTextKind; version: string }>(
-    `SELECT kind, version_number::text AS version FROM (${LEGAL_TEXT_IN_FORCE}) t`);
+  const set = registrationSet();
+  const rows = set === TEST && !testTextsOpen() ? [] : (await query<{ kind: LegalTextKind; version: string }>(
+    `SELECT kind, version_number::text AS version FROM (${inForce(set)}) t`)).rows;
   const version = (kind: LegalTextKind) => rows.find((row) => row.kind === kind)?.version;
   const termsVersion = version("terms");
   const privacyVersion = version("privacy");
-  if (!termsVersion || !privacyVersion) {
-    throw new ServiceUnavailableException({
-      code: "LEGAL_TEXT_NOT_PUBLISHED", message: "Registration is not open yet: the terms and the privacy policy are not published",
-    });
-  }
+  if (!termsVersion || !privacyVersion) throw notPublished();
   if (shown.termsVersion !== termsVersion || shown.privacyVersion !== privacyVersion) throw changed();
   if (shown.legalLanguage !== "fa" && shown.legalLanguage !== "en") {
     throw new BadRequestException({ code: "VALIDATION", message: "The language in which the texts were shown is missing" });
@@ -67,9 +117,10 @@ export async function versionsForRegistration(shown: ShownTexts): Promise<Accept
 
 /** In the transaction that creates the account. `acceptedAt`: when the person sent the ticked box. */
 export async function recordRegistrationAcceptance(on: typeof query, userAccountId: string, texts: AcceptedTexts, acceptedAt: Date): Promise<void> {
+  const set = registrationSet();
   const { rowCount } = await on(
-    `INSERT INTO legal_text_acceptance (user_account_id, legal_text_version_id, language, accepted_at)
-     SELECT $1::uuid, legal_text_version_id, $4::text, $5::timestamptz FROM legal_text_version
+    `INSERT INTO ${set.acceptances} (user_account_id, legal_text_version_id, language, accepted_at)
+     SELECT $1::uuid, legal_text_version_id, $4::text, $5::timestamptz FROM ${set.versions}
      WHERE (kind = 'terms' AND version_number = $2::int) OR (kind = 'privacy' AND version_number = $3::int)`,
     [userAccountId, texts.termsVersion, texts.privacyVersion, texts.legalLanguage, acceptedAt.toISOString()]);
   if (rowCount !== 2) throw new Error("the accepted texts were not recorded");
@@ -80,37 +131,49 @@ export async function recordRegistrationAcceptance(on: typeof query, userAccount
  * counts from the last version that asks everybody again. Nothing is due until both texts are published.
  */
 export async function dueLegalTexts(userAccountId: string, on: typeof query = query): Promise<{ kind: LegalTextKind; version: string }[]> {
+  return dueOf(await setOf(userAccountId, on), userAccountId, on);
+}
+
+async function dueOf(set: TextSet, userAccountId: string, on: typeof query = query): Promise<{ kind: LegalTextKind; version: string }[]> {
   const { rows } = await on<{ kind: LegalTextKind; version: string }>(
-    `SELECT v.kind, v.version_number::text AS version FROM (${LEGAL_TEXT_IN_FORCE}) v
+    `SELECT v.kind, v.version_number::text AS version FROM (${inForce(set)}) v
      WHERE NOT EXISTS (
-       SELECT 1 FROM legal_text_acceptance a JOIN legal_text_version t USING (legal_text_version_id)
+       SELECT 1 FROM ${set.acceptances} a JOIN ${set.versions} t USING (legal_text_version_id)
        WHERE a.user_account_id = $1 AND t.kind = v.kind AND t.version_number <= v.version_number
-         AND t.version_number >= COALESCE((SELECT max(m.version_number) FROM legal_text_version m
+         AND t.version_number >= COALESCE((SELECT max(m.version_number) FROM ${set.versions} m
            WHERE m.kind = v.kind AND m.version_number <= v.version_number AND m.requires_acceptance), 1))
      ORDER BY v.kind`, [userAccountId]);
   return rows;
 }
 
+/** `test`: a text of the test on Test/Stage, which is no acceptance of a real one. */
 export async function legalAcceptances(userAccountId: string) {
-  const { rows } = await query<{ id: string; kind: LegalTextKind; version: string; language: LegalLanguage; accepted_at: Date }>(
-    `SELECT legal_text_acceptance_id AS id, kind, version_number::text AS version, language, accepted_at
-     FROM legal_text_acceptance JOIN legal_text_version USING (legal_text_version_id)
-     WHERE user_account_id = $1 ORDER BY accepted_at DESC, kind`, [userAccountId]);
+  const own = (set: TextSet) => `SELECT legal_text_acceptance_id AS id, kind, version_number::text AS version, language, accepted_at, ${set === TEST} AS test
+     FROM ${set.acceptances} JOIN ${set.versions} USING (legal_text_version_id) WHERE user_account_id = $1`;
+  const { rows } = await query<{ id: string; kind: LegalTextKind; version: string; language: LegalLanguage; accepted_at: Date; test: boolean }>(
+    `${own(REAL)} UNION ALL ${own(TEST)} ORDER BY accepted_at DESC, kind`, [userAccountId]);
+  const set = await setOf(userAccountId);
   return {
-    due: await dueLegalTexts(userAccountId),
+    due: (await dueOf(set, userAccountId)).map((row) => ({ ...row, test: set === TEST })),
     accepted: rows.map(({ accepted_at, ...row }) => ({ ...row, acceptedAt: accepted_at.toISOString() })),
   };
 }
 
-/** Once per account and version; a repetition keeps the first record. Only the text in force can be accepted. */
-export async function acceptLegalText(userAccountId: string, input: { kind: LegalTextKind; version: string; language: LegalLanguage }) {
+/**
+ * Once per account and version; a repetition keeps the first record. Only the text in force can be accepted. `test` says
+ * which text the page showed; it has to be the one that is asked of this account.
+ */
+export async function acceptLegalText(userAccountId: string, input: { kind: LegalTextKind; version: string; language: LegalLanguage; test?: boolean }) {
+  const set = await setOf(userAccountId);
+  const test = set === TEST;
+  if ((input.test === true) !== test) throw changed();
   await query(
-    `INSERT INTO legal_text_acceptance (user_account_id, legal_text_version_id, language)
-     SELECT $1::uuid, legal_text_version_id, $4::text FROM (${LEGAL_TEXT_IN_FORCE}) v WHERE kind = $2 AND version_number = $3::int
+    `INSERT INTO ${set.acceptances} (user_account_id, legal_text_version_id, language)
+     SELECT $1::uuid, legal_text_version_id, $4::text FROM (${inForce(set)}) v WHERE kind = $2 AND version_number = $3::int
      ON CONFLICT (user_account_id, legal_text_version_id) DO NOTHING`, [userAccountId, input.kind, input.version, input.language]);
   const { rows } = await query<{ accepted_at: Date }>(
-    `SELECT a.accepted_at FROM legal_text_acceptance a JOIN (${LEGAL_TEXT_IN_FORCE}) v USING (legal_text_version_id)
+    `SELECT a.accepted_at FROM ${set.acceptances} a JOIN (${inForce(set)}) v USING (legal_text_version_id)
      WHERE a.user_account_id = $1 AND v.kind = $2 AND v.version_number = $3::int`, [userAccountId, input.kind, input.version]);
   if (!rows[0]) throw changed();
-  return { kind: input.kind, version: input.version, acceptedAt: rows[0].accepted_at.toISOString() };
+  return { kind: input.kind, version: input.version, test, acceptedAt: rows[0].accepted_at.toISOString() };
 }

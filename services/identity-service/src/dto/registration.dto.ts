@@ -186,6 +186,14 @@ export class StartRegistrationDto {
   ceoNationality?: string;
 }
 
+export class RegistrationTextsDto {
+  @ApiProperty({ maxLength: 254, example: "user@example.com" })
+  @IsEmail()
+  @IsPlainAddress()
+  @MaxLength(254)
+  email!: string;
+}
+
 export class StartRegistrationResponseDto {
   @ApiProperty({ format: "uuid" })
   registrationRequestId!: string;

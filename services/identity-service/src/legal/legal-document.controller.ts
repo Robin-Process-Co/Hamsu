@@ -168,7 +168,7 @@ export class LegalDocumentController {
     summary: "Submit a draft for approval",
     description:
       "legal_text:manage. 409: DRAFT_CHANGED, DRAFT_NOT_OPEN, DRAFT_INCOMPLETE, VALID_FROM_PASSED, VALID_FROM_TOO_EARLY (a published version starts later), " +
-      "FIRST_VERSION_ASKS_EVERYBODY.",
+      "FIRST_VERSION_ASKS_EVERYBODY. For the test texts of Test/Stage (D-362) also TEST_LABEL_MISSING and, elsewhere, TEST_TEXTS_CLOSED.",
   })
   @ApiConflictResponse({ type: IdentityErrorBodyDto })
   async submit(@Req() req: Request, @Body() body: DraftStepDto) {
@@ -191,7 +191,7 @@ export class LegalDocumentController {
     summary: "Approve and publish a submitted draft",
     description:
       "legal_text:publish, with the references to the owner's approval and the legal review. The published version never changes. 409: SECOND_PERSON_REQUIRED for " +
-      "everybody who wrote or submitted it, except the Super Admin while the approval mode of legal_text is one (D-352), DRAFT_CHANGED, DRAFT_NOT_SUBMITTED, VALID_FROM_PASSED, VALID_FROM_TOO_EARLY, PRIVACY_NOT_PUBLISHED (consent texts).",
+      "everybody who wrote or submitted it, except the Super Admin while the approval mode of legal_text is one (D-352), DRAFT_CHANGED, DRAFT_NOT_SUBMITTED, VALID_FROM_PASSED, VALID_FROM_TOO_EARLY, PRIVACY_NOT_PUBLISHED (consent texts), TEST_LABEL_MISSING and TEST_TEXTS_CLOSED (test texts).",
   })
   @ApiOkResponse({ description: "{ draftId, revision, status, version, validFrom }" })
   @ApiConflictResponse({ type: IdentityErrorBodyDto })
