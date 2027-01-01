@@ -49,6 +49,7 @@ services:
       CONTACT_VERIFICATION_ENABLED: "false" # the stage file switches it on (D-359)
   # Stage only: it does not start, and it knows nobody.
   queue-monitor:
+    image: hamsu-dev-notification-service # named here too, so that this file is complete without the stage file
     profiles: ["stage-only"]
     environment:
       OPS_ALERT_EMAIL: ""
