@@ -104,10 +104,15 @@ for entry in competition-service:COMPETITION_INVOICE_READ_AUDIENCE=hamsu-competi
   refused "$key missing on stage" "${key#*:} does not hold what stage requires" setting stage "$key"
   refused "$key in production" "${key#*:} does not hold what prod requires" setting prod "$key" "${entry#*=}"
 done
-# The event consumers (TD-004): off, or the one approved value, and that on stage only.
+# The event consumers (TD-004): off, or the one approved value, and that on stage only and with the replay of dead letters.
+consumer() { python3 -c '
+import json, sys
+c = json.load(open(sys.argv[1]))["services"]; c[sys.argv[2]]["environment"].update(EVENT_DEDUP_TTL_SECONDS="604800", DEAD_LETTER_REPLAY_ENABLED=sys.argv[3])
+print(json.dumps({"services": c}))' "$DIR/stage.json" "$1" "$2" | python3 infra/security/check-release-compose.py stage; }
 for name in opportunity-service competition-service; do
   key="$name:EVENT_DEDUP_TTL_SECONDS"
-  pass "$name with the approved retention on stage" setting stage "$key" 604800
+  pass "$name with the approved retention on stage" consumer "$name" true
+  refused "$name that consumes without the replay of dead letters" "$name: runs its event consumer without DEAD_LETTER_REPLAY_ENABLED" consumer "$name" false
   refused "$name with another retention on stage" "$name: EVENT_DEDUP_TTL_SECONDS is missing or holds" setting stage "$key" 600
   refused "$name with the retention in production" "$name: EVENT_DEDUP_TTL_SECONDS is missing or holds" setting prod "$key" 604800
   refused "$name without the setting" "$name: EVENT_DEDUP_TTL_SECONDS is missing or holds" setting stage "$key"
@@ -115,7 +120,7 @@ done
 both() { python3 -c '
 import json, sys
 c = json.load(open(sys.argv[1]))["services"]; c["identity-service"]["environment"]["SYNTHETIC_PARTICIPATION_ENABLED"] = "true"
-for name in ("competition-service", "opportunity-service"): c[name]["environment"]["EVENT_DEDUP_TTL_SECONDS"] = "604800" if name in sys.argv[3:] else ""
+for name in ("competition-service", "opportunity-service"): c[name]["environment"].update(EVENT_DEDUP_TTL_SECONDS="604800" if name in sys.argv[3:] else "", DEAD_LETTER_REPLAY_ENABLED="true")
 c["competition-service"].setdefault("deploy", {})["replicas"] = int(sys.argv[2]); print(json.dumps({"services": c}))' "$DIR/stage.json" "$@" | python3 infra/security/check-release-compose.py stage; }
 pass "both consumers, each once, while test accounts take part (TD-006)" both 1 competition-service opportunity-service
 for name in competition-service opportunity-service; do

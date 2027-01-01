@@ -69,6 +69,8 @@ services:
       # Starts the event consumer of this service with the one approved value (TD-004). opportunity-service follows
       # in a change of its own, after this queue was verified.
       EVENT_DEDUP_TTL_SECONDS: "604800"
+      # A consumer that runs comes with the replay of one dead letter by the Super Admin (D-208, runbook 3.4).
+      DEAD_LETTER_REPLAY_ENABLED: "true"
   contract-service:
     environment:
       NODE_ENV: production

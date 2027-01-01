@@ -105,6 +105,10 @@ def problems(services: dict, target: str) -> list[str]:
         if environment(name).get("EVENT_DEDUP_TTL_SECONDS") not in (("", "604800") if target == "stage" else ("",)):
             found.append(f"{name}: EVENT_DEDUP_TTL_SECONDS is missing or holds a value that is not allowed on {target}")
     running = [name for name in CONSUMERS if environment(name).get("EVENT_DEDUP_TTL_SECONDS")]
+    # TD-004 item 5: an event that a consumer could not apply has a way back from the first day.
+    for name in running:
+        if environment(name).get("DEAD_LETTER_REPLAY_ENABLED") != "true":
+            found.append(f"{name}: runs its event consumer without DEAD_LETTER_REPLAY_ENABLED")
     if environment("identity-service").get("SYNTHETIC_PARTICIPATION_ENABLED") != "false" and len(running) < len(CONSUMERS):
         found.append("identity-service: SYNTHETIC_PARTICIPATION_ENABLED is on without both event consumers")
     for name in DRAINS:
