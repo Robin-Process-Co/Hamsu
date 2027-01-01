@@ -238,13 +238,21 @@ test("test notices: an event without a mark is labelled by its recipient, and wa
   });
   for (const [isTest, expected] of [[true, "[آزمایشی] text"], [false, "text"]] as const) {
     await query("TRUNCATE in_app_inbox_item, delivery_attempt, notification_record");
-    await applyMarketEvent(approved(), { ...recipients, isTestAccount: async () => isTest });
+    const testAccountsOf = async (ids: string[]) => (isTest ? ids : []);
+    await applyMarketEvent(approved(), { ...recipients, testAccountsOf });
     assert.deepEqual((await query<{ body: string }>("SELECT body FROM notification_record")).map((r) => r.body), [expected]);
   }
   await query("TRUNCATE in_app_inbox_item, delivery_attempt, notification_record");
-  const unread = { ...recipients, isTestAccount: async () => { throw new Error("no answer"); } };
+  const unread = { ...recipients, testAccountsOf: async () => { throw new Error("no answer"); } };
   assert.equal(await applyMarketEvent(approved(), unread), "deferred");
   assert.equal((await query("SELECT 1 FROM notification_record")).length, 0);
   await query("TRUNCATE market_deferred_event");
+  // In development and production nothing is asked.
+  process.env.HAMSU_APP_ENV = "production";
+  try {
+    assert.equal(await applyMarketEvent(approved(), unread), "notified");
+  } finally {
+    delete process.env.HAMSU_APP_ENV;
+  }
 });
 

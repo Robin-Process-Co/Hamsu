@@ -40,6 +40,7 @@ services:
     <<: *two-copies
     environment:
       MAGFA_SMS_ENABLED: "false" # the stage file switches it on
+      HAMSU_APP_ENV: production
       NOTIFICATION_ACCESS_CODE_SMS_ENABLED: "false"
       NOTIFICATION_RESULT_CONFIRMATION_SMS_ENABLED: "false" # Stage only (D-363)
       TEMPLATE_PUBLICATION_ENABLED: "false" # the stage file opens it

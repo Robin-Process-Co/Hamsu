@@ -65,6 +65,7 @@ services:
     environment:
       NODE_ENV: production
       MAGFA_SMS_ENABLED: "true"
+      HAMSU_APP_ENV: stage
       NOTIFICATION_ACCESS_CODE_SMS_ENABLED: "true"
       # The other half of RESULT_CONFIRMATION_SMS_ENABLED. Here the codes go to one test number only.
       NOTIFICATION_RESULT_CONFIRMATION_SMS_ENABLED: "true"

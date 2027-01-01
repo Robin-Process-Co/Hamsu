@@ -702,8 +702,9 @@ stays unpublished until it is. These approvals are recorded as D-363.
 - Every notice of a marketplace event carries the test label when the event says
   `synthetic_test: true`, or `null`, which means "not known, where the test rule
   applies".
-  Where an event carries no field (opportunity, competition, offer), each recipient is asked
-  about at identity-service when the notice is made; without an answer the event waits.
+  Where an event carries no field (opportunity, competition, offer) and test accounts may act,
+  identity-service is asked which recipients are test accounts (a read that gives the mark only)
+  when the notice is made; without an answer the event waits.
   The field comes from the producing service; no notice switch opens on Stage until
   the events behind it carry it. Known limit: identity and support notices carry no
   mark. They are about an account or a support ticket, not a synthetic transaction.

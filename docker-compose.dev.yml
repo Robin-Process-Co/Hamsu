@@ -631,6 +631,7 @@ services:
       DATABASE_URL: postgres://hamsu:${POSTGRES_PASSWORD:-dev-postgres-change-me}@postgres:5432/notification
       RABBITMQ_URL: amqp://hamsu:${RABBITMQ_PASSWORD:-dev-rabbit-change-me}@rabbitmq:5672
       # Everything user- or recipient-facing is off. A switch is a literal: turning one on is a reviewed change.
+      HAMSU_APP_ENV: ${HAMSU_APP_ENV:-development}
       NOTIFICATION_EMAIL_ENABLED: "false"
       CONTACT_VERIFICATION_ENABLED: "false"
       RETENTION_CLEANUP_ENABLED: "false"

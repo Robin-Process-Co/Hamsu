@@ -3,13 +3,17 @@ import { createServiceTokenSource } from "@hamsu/shared";
 
 export type RecipientsPort = {
   accountsOf(partyId: string): Promise<string[]>;
-  /** Asked only for an event that carries no test mark; a failure is thrown, so that the event waits. */
-  isTestAccount?(accountId: string, purpose: string): Promise<boolean>;
+  /**
+   * Which of these are test accounts. Asked only for an event that carries no test mark, where test
+   * accounts may act; a failure is thrown, so that the event waits.
+   */
+  testAccountsOf?(accountIds: string[]): Promise<string[]>;
 };
 
 const SCOPE = "hamsu-party-recipients-read";
 const CONTACT_SCOPE = "hamsu-account-contact-read";
 const TIMEOUT_MS = 5000; // architecture.md §3.1
+const MARKS_PER_CALL = 100;
 
 const tokens = createServiceTokenSource(() => ({
   tokenUrl: process.env.SERVICE_TOKEN_URL,
@@ -34,29 +38,29 @@ export const httpRecipientsPort: RecipientsPort = {
     }
     return ids;
   },
-  // The e-mail answer is the one read that says it; the address in it is not looked at.
-  async isTestAccount(accountId, purpose) {
-    const { status, body } = await contactAnswer(accountId, "email", purpose);
-    if (status === 404 && body?.code === "ACCOUNT_NOT_AVAILABLE") return false;
-    if (status !== 200 || typeof body?.testAccount !== "boolean") throw new Error(`The test mark could not be read (${status})`);
-    return body.testAccount;
+  // The mark only: no address is read or answered.
+  async testAccountsOf(accountIds) {
+    const base = process.env.IDENTITY_BASE_URL;
+    if (!base) throw new Error("IDENTITY_BASE_URL is not set");
+    const marked: string[] = [];
+    for (let at = 0; at < accountIds.length; at += MARKS_PER_CALL) {
+      const res = await fetch(`${base}/internal/v1/accounts/test-mark`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${await tokens.get(CONTACT_SCOPE)}`, "content-type": "application/json" },
+        body: JSON.stringify({ accountIds: accountIds.slice(at, at + MARKS_PER_CALL) }),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+      if (res.status === 401) tokens.forget(CONTACT_SCOPE);
+      const body = (await res.json().catch(() => null)) as { testAccounts?: unknown } | null;
+      const ids = body?.testAccounts;
+      if (!res.ok || !Array.isArray(ids) || !ids.every((id): id is string => typeof id === "string")) {
+        throw new Error(`The test marks could not be read (${res.status})`);
+      }
+      marked.push(...ids);
+    }
+    return marked;
   },
 };
-
-/** One account on one channel, as identity-service answers it. */
-async function contactAnswer(accountId: string, channel: "email" | "sms", purpose: string) {
-  const base = process.env.IDENTITY_BASE_URL;
-  if (!base) throw new Error("IDENTITY_BASE_URL is not set");
-  const res = await fetch(`${base}/internal/v1/accounts/contact`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${await tokens.get(CONTACT_SCOPE)}`, "content-type": "application/json" },
-    body: JSON.stringify({ accountId, channel, purpose }),
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-  });
-  if (res.status === 401) tokens.forget(CONTACT_SCOPE);
-  const body = (await res.json().catch(() => null)) as ({ code?: unknown } & Partial<ContactAnswer>) | null;
-  return { status: res.status, body };
-}
 
 export type AccountAddress = string | null | false | { testMailbox: string };
 
@@ -86,10 +90,19 @@ export function addressFrom(channel: "email" | "sms", body: ContactAnswer): Acco
 export const httpAccountContactPort: AccountContactPort = {
   accountsOf: (partyId) => httpRecipientsPort.accountsOf(partyId),
   async addressOf(accountId, channel, purpose) {
-    const { status, body } = await contactAnswer(accountId, channel, purpose);
-    if (status === 404 && body?.code === "ACCOUNT_NOT_AVAILABLE") return null;
-    if (status !== 200 || !body || !(body.address === null || typeof body.address === "string")) {
-      throw new Error(`The address could not be read (${status})`);
+    const base = process.env.IDENTITY_BASE_URL;
+    if (!base) throw new Error("IDENTITY_BASE_URL is not set");
+    const res = await fetch(`${base}/internal/v1/accounts/contact`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${await tokens.get(CONTACT_SCOPE)}`, "content-type": "application/json" },
+      body: JSON.stringify({ accountId, channel, purpose }),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (res.status === 401) tokens.forget(CONTACT_SCOPE);
+    const body = (await res.json().catch(() => null)) as ({ code?: unknown } & Partial<ContactAnswer>) | null;
+    if (res.status === 404 && body?.code === "ACCOUNT_NOT_AVAILABLE") return null;
+    if (!res.ok || !body || !(body.address === null || typeof body.address === "string")) {
+      throw new Error(`The address could not be read (${res.status})`);
     }
     return addressFrom(channel, body as ContactAnswer);
   },

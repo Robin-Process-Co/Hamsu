@@ -35,6 +35,9 @@ function idsOf(payload: Payload, fields: string[]): string[] {
  */
 const isTest = (payload: Payload): boolean => payload.synthetic_test === true || payload.synthetic_test === null;
 
+/** Where only test accounts may act (D-362): every environment not named development or production. */
+const testAccountsMayAct = (): boolean => !["development", "production"].includes(process.env.HAMSU_APP_ENV ?? "");
+
 /** Events after which a reservation, or a whole opportunity, needs no further answer. */
 const CLOSES: Record<string, string> = {
   "allocation.confirmed": "allocation_id",
@@ -218,14 +221,12 @@ export async function applyMarketEvent(envelope: unknown, recipients: Recipients
   // Read before the transaction: no database lock is held while another service answers.
   const addressed: Array<Notice & { accounts: string[] }> = [];
   try {
-    for (const notice of notices) {
-      const accounts = await recipients.accountsOf(notice.party);
-      // Where the event says nothing about a test, each recipient is asked about.
-      const testers: string[] = [];
-      for (const account of payload.synthetic_test === undefined ? accounts : []) {
-        if (await recipients.isTestAccount?.(account, notice.template)) testers.push(account);
-      }
-      addressed.push({ ...notice, accounts, testers });
+    for (const notice of notices) addressed.push({ ...notice, accounts: await recipients.accountsOf(notice.party) });
+    // Where the event says nothing about a test, the recipients are asked about, all at once.
+    if (payload.synthetic_test === undefined && testAccountsMayAct()) {
+      const all = [...new Set(addressed.flatMap((notice) => notice.accounts))];
+      const testers = all.length ? (await recipients.testAccountsOf?.(all)) ?? [] : [];
+      for (const notice of addressed) notice.testers = testers;
     }
   } catch (err) {
     // Whatever the cause, the event leaves the queue and is applied again later.
