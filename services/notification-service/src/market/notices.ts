@@ -16,7 +16,7 @@ export const MARKET_QUEUE = "notification.marketplace";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type Payload = Record<string, unknown>;
-type Notice = { template: string; party: string; variables?: Record<string, string>; asks?: string[]; email?: boolean };
+type Notice = { template: string; party: string; variables?: Record<string, string>; asks?: string[]; channels?: Array<"email" | "sms"> };
 
 function partyOf(payload: Payload, field: string): string {
   const value = payload[field];
@@ -46,6 +46,9 @@ function sideOf(allocationId: unknown, side: string): string[] {
   return [`${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`];
 }
 
+const RESULT_NOTICES = ["confirmation.result_organizer", "confirmation.result_winner"];
+export const confirmationSmsNoticesEnabled = (): boolean => process.env.NOTIFICATION_CONFIRMATION_SMS_NOTICES_ENABLED === "true";
+
 /** A notice that asks `side` to answer. A deadline that has passed is not announced, however late. */
 function asking(template: string, payload: Payload, field: string, side: "participant" | "organizer"): Notice[] {
   const expires = new Date(String(payload[field]));
@@ -54,7 +57,9 @@ function asking(template: string, payload: Payload, field: string, side: "partic
   if (expires.getTime() <= Date.now()) return [];
   // Shown only while the reservation, its opportunity and this side's answer are open.
   const asks = [...idsOf(payload, ["allocation_id", "opportunity_id"]), ...sideOf(payload.allocation_id, side)];
-  return [{ template, party, variables: { deadline: tehranTime.format(expires) }, asks }];
+  // Decision D-291: the result is told by SMS too, behind a switch of its own.
+  const channels: Notice["channels"] = RESULT_NOTICES.includes(template) && confirmationSmsNoticesEnabled() ? ["sms"] : undefined;
+  return [{ template, party, variables: { deadline: tehranTime.format(expires) }, asks, channels }];
 }
 
 /**
@@ -127,7 +132,7 @@ function invoiced(payload: Payload): Notice[] {
   if (typeof payload.invoice_number !== "string" || !payload.invoice_number) {
     throw new ContractViolation("Invalid marketplace event: invoice_number");
   }
-  return [{ template: INVOICE_TEMPLATE, party: partyOf(payload, "liable_party_id"), variables: { number: payload.invoice_number }, email: true }];
+  return [{ template: INVOICE_TEMPLATE, party: partyOf(payload, "liable_party_id"), variables: { number: payload.invoice_number }, channels: ["email"] }];
 }
 
 const NOTICES: Record<string, (payload: Payload) => Notice[]> = {
@@ -228,22 +233,24 @@ async function record(db: PoolClient, eventId: string, eventType: string, notice
         [randomUUID(), notificationId, account],
       );
     }
-    if (notice.email && account) await queueEmail(db, eventId, eventType, notice, account);
+    for (const channel of account ? notice.channels ?? [] : []) await queue(db, eventId, eventType, notice, account!, channel);
   }
 }
 
 /** Queued for the delivery worker. No address is stored: it is read from identity-service at each send. */
-async function queueEmail(db: PoolClient, eventId: string, eventType: string, notice: Notice, account: string): Promise<void> {
-  const message = await renderTemplate(db, notice.template, "email", notice.variables ?? {});
+async function queue(
+  db: PoolClient, eventId: string, eventType: string, notice: Notice, account: string, channel: "email" | "sms",
+): Promise<void> {
+  const message = await renderTemplate(db, notice.template, channel, notice.variables ?? {});
   await db.query(
     `INSERT INTO notification_record
        (notification_id, class, event_type, dedupe_key, recipient_kind, recipient_account_id, recipient_party_id, channel,
         locale, template_version, subject, body, status, failure_code, expires_at, correlation_event_id, template_key)
-     VALUES ($1, 'critical', $2, $3, 'account', $4, $5, 'email', $6, $7, $8, $9, $10, $11,
+     VALUES ($1, 'critical', $2, $3, 'account', $4, $5, $15, $6, $7, $8, $9, $10, $11,
              clock_timestamp() + make_interval(hours => $12), $13, $14)`,
     [randomUUID(), eventType, `market:${eventId}:${notice.template}:${notice.party}`, account, notice.party,
       message?.locale ?? DELIVERY_LOCALE, message?.version ?? 0, message?.subject ?? null, message?.body ?? "",
-      message ? "pending" : "failed", message ? null : "TEMPLATE_NOT_APPROVED", DELIVERY_TTL_HOURS, eventId, notice.template],
+      message ? "pending" : "failed", message ? null : "TEMPLATE_NOT_APPROVED", DELIVERY_TTL_HOURS, eventId, notice.template, channel],
   );
 }
 

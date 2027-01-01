@@ -32,22 +32,22 @@ export const httpRecipientsPort: RecipientsPort = {
   },
 };
 
-export type AccountEmailPort = {
+export type AccountContactPort = {
   /** The accounts that act for the party now. */
   accountsOf(partyId: string): Promise<string[]>;
   /** The verified address of an open account, or null. Never stored or logged. */
-  emailOf(accountId: string, purpose: string): Promise<string | null>;
+  addressOf(accountId: string, channel: "email" | "sms", purpose: string): Promise<string | null>;
 };
 
-export const httpAccountEmailPort: AccountEmailPort = {
+export const httpAccountContactPort: AccountContactPort = {
   accountsOf: (partyId) => httpRecipientsPort.accountsOf(partyId),
-  async emailOf(accountId, purpose) {
+  async addressOf(accountId, channel, purpose) {
     const base = process.env.IDENTITY_BASE_URL;
     if (!base) throw new Error("IDENTITY_BASE_URL is not set");
     const res = await fetch(`${base}/internal/v1/accounts/contact`, {
       method: "POST",
       headers: { authorization: `Bearer ${await tokens.get(CONTACT_SCOPE)}`, "content-type": "application/json" },
-      body: JSON.stringify({ accountId, channel: "email", purpose }),
+      body: JSON.stringify({ accountId, channel, purpose }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (res.status === 401) tokens.forget(CONTACT_SCOPE);

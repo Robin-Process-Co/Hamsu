@@ -9,7 +9,7 @@ import { dispatchDue } from "../../src/delivery/dispatcher";
 import type { Providers } from "../../src/delivery/providers";
 import { query } from "../../src/infra/db";
 import { applyMarketEvent } from "../../src/market/notices";
-import type { AccountEmailPort, RecipientsPort } from "../../src/market/recipients";
+import type { AccountContactPort, RecipientsPort } from "../../src/market/recipients";
 
 const party = randomUUID();
 const account = randomUUID();
@@ -23,8 +23,8 @@ const providers = {
   sms: { name: "sms", enabled: () => false, send: async () => { throw new Error("no SMS"); } },
   email: { name: "email", send: async (m: { to: string; text: string }) => { sent.push(m); return { outcome: "accepted", providerMessageId: "1" }; } },
 } as unknown as Providers;
-const port = (address: string | null, accounts = [account]): AccountEmailPort =>
-  ({ accountsOf: async () => accounts, emailOf: async () => address });
+const port = (address: string | null, accounts = [account]): AccountContactPort =>
+  ({ accountsOf: async () => accounts, addressOf: async () => address });
 
 const emails = () => query<{ status: string; failure_code: string | null }>(
   "SELECT status, failure_code FROM notification_record WHERE channel = 'email' ORDER BY created_at",
@@ -71,7 +71,7 @@ test("invoice notice: no e-mail to an account that stopped acting or has no veri
   for (const [accounts, expected] of [
     [port("x@example.test", []), { status: "cancelled", failure_code: "RECIPIENT_NOT_AUTHORIZED" }],
     [port(null), { status: "failed", failure_code: "CONTACT_UNVERIFIED" }],
-    [{ accountsOf: async () => { throw new Error("away"); }, emailOf: async () => null },
+    [{ accountsOf: async () => { throw new Error("away"); }, addressOf: async () => null },
       { status: "pending", failure_code: "RECIPIENT_LOOKUP_FAILED" }],
   ] as const) {
     await fresh();

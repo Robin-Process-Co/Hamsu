@@ -2,7 +2,7 @@ import { randomUUID } from "crypto";
 import { query, withTransaction } from "../infra/db";
 import { openContact } from "../contacts/crypto";
 import { cancelObsoleteAlerts, RECOVERY_EVENTS } from "../alerts/incidents";
-import { httpAccountEmailPort, type AccountEmailPort } from "../market/recipients";
+import { httpAccountContactPort, type AccountContactPort } from "../market/recipients";
 import { secondMayTry, type Providers, type SendResult } from "./providers";
 
 /** Decision D-094: five attempts including the first, within the record's 24-hour TTL. */
@@ -112,8 +112,8 @@ async function revalidate(item: Claimed): Promise<{ code: string; cancel?: boole
 
 type Sent = { provider: string | null; result: SendResult; final?: string; cancel?: boolean };
 
-/** A customer e-mail goes only to an account that still acts for the party, at its verified address. */
-async function sendToAccount(item: Claimed, account: string, providers: Providers, accounts: AccountEmailPort): Promise<Sent> {
+/** A customer e-mail or SMS goes only to an account that still acts for the party, at its verified address. */
+async function sendToAccount(item: Claimed, account: string, providers: Providers, accounts: AccountContactPort): Promise<Sent> {
   const stop = (code: string, cancel = false): Sent =>
     ({ provider: null, result: { outcome: "unavailable", errorCode: code }, final: code, cancel });
   const blocked = await revalidate(item);
@@ -121,22 +121,36 @@ async function sendToAccount(item: Claimed, account: string, providers: Provider
   let to: string | null;
   try {
     if (!(await accounts.accountsOf(item.recipient_party_id!)).includes(account)) return stop("RECIPIENT_NOT_AUTHORIZED", true);
-    to = await accounts.emailOf(account, item.template_key);
+    to = await accounts.addressOf(account, item.channel, item.template_key);
   } catch {
     // Nothing was handed to a provider, so it is tried again.
     return { provider: null, result: { outcome: "unavailable", errorCode: "RECIPIENT_LOOKUP_FAILED" } };
   }
   if (!to) return stop("CONTACT_UNVERIFIED");
+  return deliver(item, to, providers);
+}
+
+async function deliver(item: Claimed, to: string, providers: Providers): Promise<Sent> {
+  // International SMS is not activated: no provider document supports it yet.
+  if (item.channel === "sms" && !to.startsWith("+98")) {
+    return { provider: null, result: { outcome: "unavailable", errorCode: "INTERNATIONAL_SMS_DISABLED" }, final: "INTERNATIONAL_SMS_DISABLED" };
+  }
+  // A record that already failed over never returns to the first provider: without the second one it waits.
+  const provider = item.channel === "sms" && item.failover_to
+    ? [providers.sms, providers.smsFallback].find((p) => p?.name === item.failover_to)
+    : providers[item.channel];
+  if (!provider) return { provider: null, result: { outcome: "unavailable", errorCode: "FAILOVER_PROVIDER_UNAVAILABLE" } };
   try {
-    const result = await providers.email.send({ to, subject: item.subject, text: item.body, messageKey: item.notification_id });
-    return { provider: providers.email.name, result };
+    const result = await provider.send({ to, subject: item.subject, text: item.body, messageKey: item.notification_id });
+    return { provider: provider.name, result };
   } catch {
-    return { provider: providers.email.name, result: { outcome: "unknown", errorCode: "ADAPTER_ERROR" } };
+    // An adapter that throws says nothing about whether the message left.
+    return { provider: provider.name, result: { outcome: "unknown", errorCode: "ADAPTER_ERROR" } };
   }
 }
 
-async function send(item: Claimed, providers: Providers, accounts: AccountEmailPort): Promise<Sent> {
-  if (item.recipient_account_id && item.channel === "email") return sendToAccount(item, item.recipient_account_id, providers, accounts);
+async function send(item: Claimed, providers: Providers, accounts: AccountContactPort): Promise<Sent> {
+  if (item.recipient_account_id) return sendToAccount(item, item.recipient_account_id, providers, accounts);
   const column = item.channel === "sms" ? "phone" : "email";
   const contact = (await query<{ active: boolean; verified: boolean; cipher: string | null }>(
     `SELECT active, ${column}_verified_at IS NOT NULL AS verified, ${column}_cipher AS cipher
@@ -155,20 +169,7 @@ async function send(item: Claimed, providers: Providers, accounts: AccountEmailP
   } catch {
     return { provider: null, result: { outcome: "unavailable", errorCode: "CONTACT_KEYS_UNAVAILABLE" } };
   }
-  // International SMS is not activated: no provider document supports it yet.
-  if (item.channel === "sms" && !to.startsWith("+98")) return stop("INTERNATIONAL_SMS_DISABLED");
-  // A record that already failed over never returns to the first provider: without the second one it waits.
-  const provider = item.channel === "sms" && item.failover_to
-    ? [providers.sms, providers.smsFallback].find((p) => p?.name === item.failover_to)
-    : providers[item.channel];
-  if (!provider) return { provider: null, result: { outcome: "unavailable", errorCode: "FAILOVER_PROVIDER_UNAVAILABLE" } };
-  try {
-    const result = await provider.send({ to, subject: item.subject, text: item.body, messageKey: item.notification_id });
-    return { provider: provider.name, result };
-  } catch {
-    // An adapter that throws says nothing about whether the message left.
-    return { provider: provider.name, result: { outcome: "unknown", errorCode: "ADAPTER_ERROR" } };
-  }
+  return deliver(item, to, providers);
 }
 
 /**
@@ -214,7 +215,7 @@ async function record(item: Claimed, sent: Sent, providers: Providers): Promise<
 
 /** One pass of the delivery worker. Several instances may run; a row is claimed by one. */
 export async function dispatchDue(
-  providers: Providers, limit = 20, accounts: AccountEmailPort = httpAccountEmailPort,
+  providers: Providers, limit = 20, accounts: AccountContactPort = httpAccountContactPort,
 ): Promise<number> {
   await settleAbandoned();
   // Also catches a record returned to the queue after its incident recovered.
