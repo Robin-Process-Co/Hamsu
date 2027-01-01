@@ -120,9 +120,13 @@ export function DateField({
   const gridRef = useRef<HTMLDivElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
+  /** What typing last reported. That value keeps its text: day 2 is a whole date on the way to day 23. */
+  const typed = useRef<string | null>(null);
 
   // Keep the text in step when the value changes from outside or the locale switches.
   useEffect(() => {
+    if (typed.current === `${locale} ${calendar} ${value}`) return;
+    typed.current = null;
     if (isoValue) setText(formatDateInput(isoValue, locale, calendar));
     else if (value === "") setText("");
   }, [isoValue, value, locale, calendar]);
@@ -164,9 +168,9 @@ export function DateField({
 
   const commitText = (raw: string) => {
     const parsed = parseDateInput(raw, calendar);
-    if (parsed.kind === "empty") onChange("");
-    else if (parsed.kind === "valid") onChange(parsed.iso);
-    else onChange(raw.trim());
+    const next = parsed.kind === "empty" ? "" : parsed.kind === "valid" ? parsed.iso : raw.trim();
+    typed.current = `${locale} ${calendar} ${next}`;
+    onChange(next);
   };
 
   const pick = (day: number) => {

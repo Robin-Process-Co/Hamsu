@@ -2712,7 +2712,9 @@ const identityConsent = (lang, stop) => async (page) => {
       served = consentOf("identity_video", 2, null);
       return r.fulfill({ status: 409, json: { code: "CONSENT_REQUIRED", message: "synthetic" } });
     });
-    await page.locator("#birth-date").fill(lang === "fa" ? "1370/01/15" : "1991/04/04");
+    // Key by key: the 1st is a whole date on the way to the 15th and must not be rewritten before the 5.
+    await page.locator("#birth-date").pressSequentially(lang === "fa" ? "1370/01/15" : "1991/04/14");
+    check(/^(۱۳۷۰\/۰۱\/۱۵|1370\/01\/15|1991\/04\/14)$/.test(await page.locator("#birth-date").inputValue()), "the date as it was typed");
     await page.locator("#card-serial").fill("SYNTHETIC9");
     await video.setInputFiles({ name: "sample.mp4", mimeType: "video/mp4", buffer: Buffer.from("synthetic") });
     await page.getByRole("button", { name: words.send, exact: true }).click();
