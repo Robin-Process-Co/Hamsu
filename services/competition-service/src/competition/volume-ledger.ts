@@ -6,6 +6,7 @@ import { query, withTransaction, type Db } from "../infra/db";
 import { badRequest, conflict, requireUuid } from "../infra/errors";
 import type { EventHandler } from "../infra/amqp";
 import { enqueueEvent } from "../infra/outbox";
+import { syntheticOnly } from "../infra/synthetic-only";
 import { followInvoiceSettlement } from "./fee-debt";
 import { dbClock, lockCompetition, type Clock, type ClockFn } from "./store";
 
@@ -302,8 +303,8 @@ export async function recordPaymentConfirmation(input: PaymentConfirmationInput,
     // The same lock as the transaction that decides `Closed, allocated`: whichever commits second sees the other.
     await lockCompetition(db, known.opportunity_id);
     const clock = await clockFn(db);
-    const invoice = (await query<{ invoice_id: string; status: string; allocation_id: string; liable_party_id: string; fee_amount_irr: string; currency: string }>(
-      "SELECT invoice_id, status, allocation_id, liable_party_id, fee_amount_irr::text, currency FROM invoice WHERE invoice_id = $1 FOR UPDATE", [input.invoiceId], db,
+    const invoice = (await query<{ invoice_id: string; status: string; allocation_id: string; liable_party_id: string; fee_amount_irr: string; currency: string; synthetic_test: boolean }>(
+      "SELECT invoice_id, status, allocation_id, liable_party_id, fee_amount_irr::text, currency, synthetic_test FROM invoice WHERE invoice_id = $1 FOR UPDATE", [input.invoiceId], db,
     ))[0];
     if (!invoice) throw new Error("Invoice is not known yet");
     // A refused confirmation is always reported: acknowledged without a report, nobody would learn of it.
@@ -318,6 +319,12 @@ export async function recordPaymentConfirmation(input: PaymentConfirmationInput,
       const late = await creditQualifying(db, "i.invoice_id = $1", [input.invoiceId], clock);
       return { outcome: late.length ? "credited" : "duplicate" };
     }
+
+    // Where only test accounts may act (D-362), a payment settles a test invoice only. No invoice without the
+    // mark is issued there, so one can come only from another environment's records (a restored database) or
+    // from before the rule; a confirmation of it, whenever it was recorded, settles and credits nothing here.
+    // It is reported like every refused confirmation. A confirmation applied before stays what it is (above).
+    if (syntheticOnly() && invoice.synthetic_test !== true) return refuse(db, input, "fee.settlement_conflict", "invoice_not_a_test", "conflict");
 
     // Times first. A payment later than its own confirmation contradicts itself whatever the clock says:
     // it is refused for good (TD-025), before the clock is consulted.

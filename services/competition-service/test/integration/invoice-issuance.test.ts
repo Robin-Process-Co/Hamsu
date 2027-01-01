@@ -408,6 +408,23 @@ test("test invoices D-362 item 4: where only test accounts may act, the establis
     assert.deepEqual([(await events("allocation.released", plain.opportunityId)).map((e) => e.synthetic_test), asked.length], [[false], 0]);
     assert.deepEqual((await listMyInvoices(real.bidder.partyId, { limit: undefined, cursor: undefined })).items.map((i) => i.syntheticTest), [false]);
     await assert.rejects(query("UPDATE invoice SET synthetic_test = TRUE WHERE opportunity_id = $1", [real.opportunityId]), /test mark of an issued invoice cannot change/);
+
+    // Such an invoice where only test accounts may act (records of another environment): a payment confirmation
+    // settles nothing and is reported, however it is repeated. Where the environment's own gates decide, it settles.
+    const [unmarked] = await query<{ invoice_id: string }>("SELECT invoice_id FROM invoice WHERE opportunity_id = $1 ORDER BY liable_side", [real.opportunityId]);
+    const payment = { invoiceId: unmarked.invoice_id, paymentConfirmationId: "pc-unmarked", confirmedAt: new Date(END + 3 * HOUR).toISOString(), fullySettled: true, eventId: require("crypto").randomUUID() as string };
+    const settledNow = async () => [(await query<{ status: string }>("SELECT status FROM invoice WHERE invoice_id = $1", [unmarked.invoice_id]))[0].status === "settled",
+      await count("invoice_settlement WHERE invoice_id = $1", [unmarked.invoice_id])];
+    process.env.HAMSU_APP_ENV = "stage";
+    assert.deepEqual([(await recordPaymentConfirmation(payment, at(END + 4 * HOUR))).outcome, (await recordPaymentConfirmation(payment, at(END + 4 * HOUR))).outcome], ["conflict", "conflict"]);
+    assert.deepEqual([await settledNow(), (await events("fee.settlement_conflict", unmarked.invoice_id)).map((e) => e.reason)], [[false, 0], ["invoice_not_a_test"]]);
+    process.env.HAMSU_APP_ENV = "development";
+    assert.notEqual((await recordPaymentConfirmation({ ...payment, eventId: require("crypto").randomUUID() as string }, at(END + 4 * HOUR))).outcome, "conflict");
+    assert.deepEqual(await settledNow(), [true, 1]);
+    // Applied before, then read where only test accounts may act: the repeated delivery changes nothing and is no conflict.
+    process.env.HAMSU_APP_ENV = "stage";
+    assert.notEqual((await recordPaymentConfirmation({ ...payment, eventId: require("crypto").randomUUID() as string }, at(END + 4 * HOUR))).outcome, "conflict");
+    assert.deepEqual([await settledNow(), (await events("fee.settlement_conflict", unmarked.invoice_id)).length], [[true, 1], 1]);
   } finally {
     setPartyTestStandingPort(null);
     if (environment === undefined) delete process.env.HAMSU_APP_ENV; else process.env.HAMSU_APP_ENV = environment;
