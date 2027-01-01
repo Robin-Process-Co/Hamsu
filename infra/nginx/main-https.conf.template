@@ -30,11 +30,11 @@ map $uri $main_frame_options {
     "~^/(realms|resources)/" "";
 }
 
-# Public routes that send a code or a link share one limit per sender (registration document 5.2). Every other
+# Public routes that send a code or a link, and the one that reads texts for an address, share one limit per sender (registration document 5.2). Every other
 # request has an empty key, which nginx does not count; one that another site makes is refused before it counts. The application also accepts other letter case and a last slash.
 map "$request_method:$uri" $main_code_sender {
     default "";
-    "~*^POST:/api/v1/(auth/(register/start|login/start|challenge/resend|recovery/(password|username))|registration/start)/?$" $binary_remote_addr;
+    "~*^POST:/api/v1/(auth/(register/(start|texts)|login/start|challenge/resend|recovery/(password|username))|registration/start)/?$" $binary_remote_addr;
 }
 limit_req_zone $main_code_sender zone=main_codes:1m rate=10r/m;
 

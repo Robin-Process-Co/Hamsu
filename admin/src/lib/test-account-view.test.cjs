@@ -30,7 +30,7 @@ assert.deepEqual(view.dayChoices(30), [1, 7, 14, 30]);
 assert.deepEqual(view.dayChoices(10), [1, 7]);
 assert.deepEqual(Object.keys(view.addProblems("123", " ")), ["account", "reason"]);
 assert.deepEqual(view.addProblems(` ${entry.userAccountId} `, "r"), {});
-assert.match(view.testAccountError("TEST_ACCOUNT_REFUSED", 409), /ایمیل.*شخصی واقعی/, "both reasons are named");
+assert.match(view.testAccountError("TEST_ACCOUNT_REFUSED", 409), /ایمیل.*متن‌های آزمایشی.*شخصی واقعی/, "every reason is named");
 assert.match(view.testAccountError("constructor", 409), /409/);
 assert.match(view.testAccountError(null, 503), /چیزی عوض نشد/);
 console.log("test-account-view.test.cjs: ok");

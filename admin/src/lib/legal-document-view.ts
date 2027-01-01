@@ -2,7 +2,7 @@
  * The legal documents of the Admin panel (Decision D-347): what the service answers, the form that is typed and the words
  * for both. identity-service checks and decides everything again; nothing here allows an operation.
  */
-export const LEGAL_KINDS = ["terms", "privacy", "identity_video", "passport", "company_documents"] as const;
+export const LEGAL_KINDS = ["terms", "privacy", "identity_video", "passport", "company_documents", "test_terms", "test_privacy"] as const;
 export type LegalKind = (typeof LEGAL_KINDS)[number];
 export const LANGUAGES = ["fa", "en"] as const;
 export type Language = (typeof LANGUAGES)[number];
@@ -44,6 +44,8 @@ export const KIND_LABELS: Record<LegalKind, string> = {
   identity_video: "رضایت پیش از احراز هویت و ویدئو",
   passport: "رضایت پیش از ثبت گذرنامه",
   company_documents: "رضایت پیش از ثبت اطلاعات شرکت",
+  test_terms: "متن آزمایشی شرایط استفاده",
+  test_privacy: "متن آزمایشی سیاست حریم خصوصی",
 };
 export const LANGUAGE_LABELS: Record<Language, string> = { fa: "فارسی", en: "انگلیسی" };
 export const DRAFT_LABELS: Record<DraftStatus, string> = {
@@ -51,7 +53,11 @@ export const DRAFT_LABELS: Record<DraftStatus, string> = {
 };
 export const EVENT_LABELS: Record<DraftEvent["action"], string> = { submitted: "ارسال برای تصمیم", returned: "بازگرداندن برای اصلاح", published: "انتشار" };
 
-export const isConsentKind = (kind: LegalKind): boolean => kind !== "terms" && kind !== "privacy";
+/** Texts of the test on Test/Stage (D-362). The service lists them there only. */
+export const isTestKind = (kind: LegalKind): boolean => kind === "test_terms" || kind === "test_privacy";
+export const isConsentKind = (kind: LegalKind): boolean => kind !== "terms" && kind !== "privacy" && !isTestKind(kind);
+export const TEST_TEXT_NOTE =
+  "این متن فقط برای آزمون است و هیچ متن واقعی را تأیید نمی‌کند. آن را فقط کسی می‌بیند که با نشانی آزمایشی ثبت‌نام می‌کند یا کرده است و در صفحه‌های عمومی نشان داده نمی‌شود. نخستین عنوان فارسی با «[آزمایشی]» و نخستین عنوان انگلیسی با «[TEST]» شروع می‌شود.";
 export const isConsentText = (content: LegalContent): content is ConsentText => "textFa" in content;
 export const readKind = (value: unknown): LegalKind | null => LEGAL_KINDS.find((kind) => kind === value) ?? null;
 export const faNumber = (value: number | string): string => Number(value).toLocaleString("fa-IR", { useGrouping: false });
@@ -65,6 +71,7 @@ export function forceState(document: LegalDocument): { tone: "good" | "wait" | "
     label: "هنوز پرسیده نمی‌شود",
     note: isConsentKind(document.kind)
       ? "این متن وقتی از کاربر پرسیده می‌شود که شرایط استفاده و سیاست حریم خصوصی هر دو اجرا شده باشند و خود متن برای نسخهٔ کنونی حریم خصوصی منتشر شده باشد."
+      : isTestKind(document.kind) ? "دو متن آزمایشی فقط با هم اجرا می‌شوند. متن دیگر هنوز شروع نشده است."
       : "شرایط استفاده و سیاست حریم خصوصی فقط با هم اجرا می‌شوند. متن دیگر هنوز شروع نشده است.",
   };
 }
@@ -79,6 +86,8 @@ const ERRORS: Record<string, string> = {
   FIRST_VERSION_ASKS_EVERYBODY: "نخستین نسخهٔ هر متن را همه باید بپذیرند. گزینهٔ پذیرش دوباره را روشن کنید.",
   SECOND_PERSON_REQUIRED: "شما این پیش‌نویس را نوشته یا فرستاده‌اید. شخص دیگری باید آن را منتشر کند.",
   PRIVACY_NOT_PUBLISHED: "در روز شروع این متن، سیاست حریم خصوصی منتشرشده‌ای در کار نیست. اول آن را منتشر کنید.",
+  TEST_LABEL_MISSING: "نخستین عنوان متن آزمایشی باید در فارسی با «[آزمایشی]» و در انگلیسی با «[TEST]» شروع شود. چیزی ثبت نشد.",
+  TEST_TEXTS_CLOSED: "متن آزمایشی فقط در محیط آزمایشی وجود دارد. چیزی ثبت نشد.",
   LEGAL_DOCUMENT_NOT_FOUND: "این پیش‌نویس یا نسخه پیدا نشد و چیزی ثبت نشد.",
   VALIDATION: "درخواست پذیرفته نشد. مقدارهای نوشته‌شده را بررسی کنید.",
 };

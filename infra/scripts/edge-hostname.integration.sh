@@ -170,6 +170,7 @@ for i in $(seq 0 14); do statuses+="$(code reqs -X POST "https://$MAIN/api/v1/au
 check "the first ones pass" 200 "${statuses%% *}"
 check "and then the sender is refused, whatever the route" 429 "$(awk '{print $NF}' <<<"$statuses")"
 check "also on the other name of the registration route" 429 "$(code reqs -X POST "https://$MAIN/api/v1/registration/start")"
+check "and where the test texts are asked for by address" 429 "$(code reqs -X POST "https://$MAIN/api/v1/auth/register/texts")"
 check "with an answer that the pages know" RATE_LIMITED "$(reqs -X POST "https://$MAIN/api/v1/auth/register/start" | grep -o RATE_LIMITED)"
 check "a refused one is not framed either" DENY "$(header x-frame-options reqs -X POST "https://$MAIN/api/v1/auth/register/start")"
 check "checking a code is not counted" 200 "$(code reqs -X POST "https://$MAIN/api/v1/auth/register/verify-email-otp")"
