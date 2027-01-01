@@ -34,8 +34,9 @@ function Calendar({ id, selected, onPick, onClose }: { id: string; selected: num
   const moved = useRef(true);
   const title = useId();
 
-  // The whole calendar comes into view before a day takes the focus.
-  useEffect(() => box.current?.scrollIntoView({ block: "nearest", inline: "nearest" }), []);
+  // The whole calendar comes into view before a day takes the focus. In braces: newer browsers return a promise here, which
+  // React would call as the clean-up of the effect, and the page would be lost when the calendar closes.
+  useEffect(() => { box.current?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, []);
   useEffect(() => {
     if (moved.current) grid.current?.querySelector<HTMLButtonElement>(`[data-day="${focusDay}"]`)?.focus({ preventScroll: true });
     moved.current = false;
