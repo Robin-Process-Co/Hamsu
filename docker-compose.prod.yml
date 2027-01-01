@@ -20,7 +20,9 @@ services:
     environment:
       HAMSU_APP_ENV: production
       ACCESS_CODE_SMS_ENABLED: "false"
+      RESULT_CONFIRMATION_SMS_ENABLED: "false" # Stage only (D-363)
       SYNTHETIC_PARTICIPATION_ENABLED: "false" # Stage only
+      IDENTITY_TEST_WINDOW_ENABLED: "false" # Stage only
       FEE_DEBT_SYNC_ENABLED: "false"
   opportunity-service:
     <<: *one-copy
@@ -40,8 +42,14 @@ services:
     environment:
       MAGFA_SMS_ENABLED: "false" # the stage file switches it on
       NOTIFICATION_ACCESS_CODE_SMS_ENABLED: "false"
+      NOTIFICATION_RESULT_CONFIRMATION_SMS_ENABLED: "false" # Stage only (D-363)
       TEMPLATE_PUBLICATION_ENABLED: "false" # the stage file opens it
       CONTACT_VERIFICATION_ENABLED: "false" # the stage file switches it on (D-359)
+  # Stage only: it does not start, and it knows nobody.
+  queue-monitor:
+    profiles: ["stage-only"]
+    environment:
+      OPS_ALERT_EMAIL: ""
   audit-service: *two-copies
   config-service: *two-copies
   kong: *two-copies

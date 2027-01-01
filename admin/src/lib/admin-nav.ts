@@ -59,6 +59,7 @@ export type AdminDestination = {
     | "privacy-requests"
     | "category-corrections"
     | "test-accounts"
+    | "identity-tests"
     | "evidence-policies"
     | "registration-email-delivery"
     | "smtp"
@@ -177,6 +178,16 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
     label: "حساب‌های آزمایشی",
     description: "حساب‌های اشخاص ساختگی برای آزمون معامله.",
     icon: "test",
+    groupId: "identity",
+    access: { type: "singletonSuperAdmin" },
+  },
+  {
+    // kyc-eligibility.md §14.3: the limited time for one person's own identity check on Test/Stage.
+    id: "identity-tests",
+    href: "/identity/identity-tests",
+    label: "نوبت‌های احراز هویت",
+    description: "زمان محدود برای احراز هویت واقعی یک شخص در محیط آزمایشی.",
+    icon: "review",
     groupId: "identity",
     access: { type: "singletonSuperAdmin" },
   },

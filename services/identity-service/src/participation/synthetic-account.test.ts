@@ -139,7 +139,10 @@ async function run() {
   assert.equal(await code(withProviderCall(asked, "mobile_match", async (asks) => asks())), "PROVIDER_CLOSED_FOR_TEST", "nobody is asked about meanwhile");
   assert.equal((await query(`SELECT 1 FROM provider_call_attempt WHERE user_account_id = $1`, [asked])).rowCount, 0);
   process.env.SYNTHETIC_PARTICIPATION_ENABLED = "false";
+  assert.equal(await code(withProviderCall(asked, "mobile_match", async (asks) => asks())), "IDENTITY_TEST_CLOSED", "and afterwards not without a window");
+  process.env.HAMSU_APP_ENV = "development";
   await withProviderCall(asked, "mobile_match", async (asks) => asks());
+  process.env.HAMSU_APP_ENV = "stage";
   process.env.SYNTHETIC_PARTICIPATION_ENABLED = "true";
   assert.equal(await code(add(asked)), "TEST_ACCOUNT_REFUSED");
 

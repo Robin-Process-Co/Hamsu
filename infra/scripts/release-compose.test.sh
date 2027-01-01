@@ -70,7 +70,9 @@ c = json.load(open(sys.argv[1])); service, name = sys.argv[2].split(":"); values
 values.pop(name) if len(sys.argv) < 4 else values.update({name: sys.argv[3]}); print(json.dumps(c))' "$DIR/$1.json" "${@:2}" | python3 infra/security/check-release-compose.py "$1"; }
 # The switches for stage alone: the word that opens each there is refused in production, any other on both.
 for entry in identity-service:SYNTHETIC_PARTICIPATION_ENABLED=true identity-service:FEE_DEBT_SYNC_ENABLED=comparison \
-  opportunity-service:STAGE_OPPORTUNITY_REVIEW_ENABLED=true admin-panel:STAGE_OPPORTUNITY_REVIEW_ENABLED=true; do
+  identity-service:IDENTITY_TEST_WINDOW_ENABLED=true \
+  opportunity-service:STAGE_OPPORTUNITY_REVIEW_ENABLED=true admin-panel:STAGE_OPPORTUNITY_REVIEW_ENABLED=true \
+  identity-service:RESULT_CONFIRMATION_SMS_ENABLED=true notification-service:NOTIFICATION_RESULT_CONFIRMATION_SMS_ENABLED=true; do
   switch=${entry%=*} word=${entry#*=} name=${entry#*:}; name=${name%=*}
   pass "$switch opened on stage" setting stage "$switch" "$word"
   refused "$switch opened in production" "$name is missing or holds" setting prod "$switch" "$word"
@@ -98,19 +100,35 @@ import json, sys
 c = json.load(open(sys.argv[1]))["services"]; c["identity-service"]["environment"]["SYNTHETIC_PARTICIPATION_ENABLED"] = "true"
 c["competition-service"]["environment"]["EVENT_DEDUP_TTL_SECONDS"] = "604800"; print(json.dumps({"services": c}))' "$DIR/stage.json" | python3 infra/security/check-release-compose.py stage; }
 refused "a consumer while participation is open (TD-006)" "competition-service: EVENT_DEDUP_TTL_SECONDS is set while participation is open" both
+window() { python3 -c '
+import json, sys
+c = json.load(open(sys.argv[1]))["services"]; c["identity-service"]["environment"].update(SYNTHETIC_PARTICIPATION_ENABLED="true", IDENTITY_TEST_WINDOW_ENABLED="true")
+print(json.dumps({"services": c}))' "$DIR/stage.json" | python3 infra/security/check-release-compose.py stage; }
+refused "an identity check beside open test accounts" "IDENTITY_TEST_WINDOW_ENABLED is on while participation is open" window
 # Literals: a host variable changes none of them, and the development file holds them all off.
 for target in dev stage prod; do
   render "$target" >"$DIR/plain.json"
-  SYNTHETIC_PARTICIPATION_ENABLED=host FEE_DEBT_SYNC_ENABLED=host STAGE_OPPORTUNITY_REVIEW_ENABLED=host EVENT_DEDUP_TTL_SECONDS=604800 render "$target" >"$DIR/host.json"
+  SYNTHETIC_PARTICIPATION_ENABLED=host IDENTITY_TEST_WINDOW_ENABLED=host FEE_DEBT_SYNC_ENABLED=host STAGE_OPPORTUNITY_REVIEW_ENABLED=host EVENT_DEDUP_TTL_SECONDS=604800 render "$target" >"$DIR/host.json"
   pass "the host changes no switch on $target" python3 -c '
 import json, sys
 plain, host = ([json.load(open(path))["services"][name]["environment"][key] for name, key in
-                (("identity-service", "SYNTHETIC_PARTICIPATION_ENABLED"), ("identity-service", "FEE_DEBT_SYNC_ENABLED"),
+                (("identity-service", "SYNTHETIC_PARTICIPATION_ENABLED"), ("identity-service", "IDENTITY_TEST_WINDOW_ENABLED"), ("identity-service", "FEE_DEBT_SYNC_ENABLED"),
                  ("opportunity-service", "STAGE_OPPORTUNITY_REVIEW_ENABLED"), ("admin-panel", "STAGE_OPPORTUNITY_REVIEW_ENABLED"),
                  ("opportunity-service", "EVENT_DEDUP_TTL_SECONDS"), ("competition-service", "EVENT_DEDUP_TTL_SECONDS"))] for path in sys.argv[1:3])
 assert plain == host
 assert sys.argv[3] != "dev" or set(plain) == {"false", ""}' "$DIR/plain.json" "$DIR/host.json" "$target"
 done
+# The queue alert runs on stage alone, with the image of notification-service and no secret but the mail password.
+{ cat "$DIR/env"; echo OPS_ALERT_EMAIL=ops@example.test; } >"$DIR/changed"; ENV_FILE="$DIR/changed"
+pass "the queue alert exists on stage only" python3 -c '
+import json, sys
+dev, stage, prod = (json.load(open(path))["services"].get("queue-monitor") for path in sys.argv[1:4])
+assert dev is None
+assert stage["environment"]["OPS_ALERT_EMAIL"] == "ops@example.test" and not stage.get("profiles") and not stage.get("ports")
+assert stage["read_only"] and stage["cap_drop"] == ["ALL"]
+assert sorted(v["source"] for v in stage["volumes"] if v["type"] == "volume") == ["hamsu-smtp-secret", "queue-monitor-state"]
+assert prod["environment"]["OPS_ALERT_EMAIL"] == "" and prod["profiles"] == ["stage-only"]' <(render dev) <(render stage) <(render prod)
+ENV_FILE="$DIR/env"
 # The pages of marketplace commands are built for stage only (D-299), whatever the host sets.
 for pair in "dev 0" "stage 1" "prod 0"; do
   read -r target expected <<<"$pair"
@@ -129,7 +147,7 @@ for switch in competition-service:RESULT_CONFIRMATION_ENABLED contract-service:C
   pass "$switch together with the record" switched_on "$switch" "$RECORD"
 done
 
-# Real SMS sending and template publication are on for stage only: Magfa, the access code in both services, publishing. The caller
+# Real SMS sending and template publication are on for stage only: Magfa, the access code and the result code in both services, publishing. The caller
 # settings of the two services have to name the same realm, client and scope.
 for pair in "dev false" "stage true" "prod false"; do
   read -r target expected <<<"$pair"
@@ -137,13 +155,12 @@ for pair in "dev false" "stage true" "prod false"; do
 import json, sys
 services = json.load(open(sys.argv[1]))["services"]
 notification, identity = (services[name]["environment"] for name in ("notification-service", "identity-service"))
-for owner, name in ((notification, "MAGFA_SMS_ENABLED"), (notification, "NOTIFICATION_ACCESS_CODE_SMS_ENABLED"), (identity, "ACCESS_CODE_SMS_ENABLED"), (notification, "TEMPLATE_PUBLICATION_ENABLED"), (notification, "CONTACT_VERIFICATION_ENABLED")):
+for owner, name in ((notification, "MAGFA_SMS_ENABLED"), (notification, "NOTIFICATION_ACCESS_CODE_SMS_ENABLED"), (identity, "ACCESS_CODE_SMS_ENABLED"), (notification, "NOTIFICATION_RESULT_CONFIRMATION_SMS_ENABLED"), (identity, "RESULT_CONFIRMATION_SMS_ENABLED"), (notification, "TEMPLATE_PUBLICATION_ENABLED"), (notification, "CONTACT_VERIFICATION_ENABLED")):
     assert owner[name] == sys.argv[2], name
-for name in ("UNDERTAKING_CODE_SMS_ENABLED", "RESULT_CONFIRMATION_SMS_ENABLED", "PARTY_RESTRICTION_EVENTS_ENABLED", "UNDERTAKING_DUE_EVENTS_ENABLED", "IDENTITY_NOTICE_EVENTS_ENABLED", "MALWARE_SCAN_ALERTS_ENABLED"):
+for name in ("UNDERTAKING_CODE_SMS_ENABLED", "PARTY_RESTRICTION_EVENTS_ENABLED", "UNDERTAKING_DUE_EVENTS_ENABLED", "IDENTITY_NOTICE_EVENTS_ENABLED", "MALWARE_SCAN_ALERTS_ENABLED"):
     assert identity[name] == "false", name
 # The second SMS provider (D-351) is off everywhere until its live gates are met.
 assert notification["FINNOTECH_SMS_ENABLED"] == "false", "FINNOTECH_SMS_ENABLED"
-assert notification["NOTIFICATION_RESULT_CONFIRMATION_SMS_ENABLED"] == "false", "NOTIFICATION_RESULT_CONFIRMATION_SMS_ENABLED"
 assert (identity["RESULT_CONFIRMATION_AUDIENCE"], identity["RESULT_CONFIRMATION_CLIENTS"]) == ("hamsu-result-confirmation", "svc-competition-service"), "RESULT_CONFIRMATION"
 assert (identity["ACCOUNT_CONTACT_AUDIENCE"], identity["ACCOUNT_CONTACT_CLIENTS"]) == ("hamsu-account-contact-read", "svc-notification-service"), "ACCOUNT_CONTACT"
 assert (identity["PARTY_STANDING_AUDIENCE"], identity["PARTY_STANDING_CLIENTS"]) == ("hamsu-party-standing-read", "svc-competition-service"), "PARTY_STANDING"
