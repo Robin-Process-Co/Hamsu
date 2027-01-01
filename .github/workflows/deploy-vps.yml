@@ -469,7 +469,8 @@ jobs:
             # The Vault images are on the host before the first change as well.
             bash infra/scripts/vault-smtp-dev-bootstrap.sh images </dev/null
             # Every image is built before the first change, one at a time: a build that fails stops here,
-            # and the services wait only seconds for each other afterwards. The builds below find the work done.
+            # and the services wait only seconds for each other afterwards. Nothing below builds them
+            # again: every build asks Docker Hub for its base image, for two minutes when the Hub does not answer.
             for service in redis identity-service opportunity-service notification-service audit-service config-service \
               competition-service contract-service frontend admin-panel admin-signing-keys-publisher; do
               $COMPOSE build "$service" </dev/null
@@ -506,25 +507,23 @@ jobs:
             # 2) Identity after DB health; Nest may still need post-start time to bind.
             #    Its databases, Redis and Keycloak are up; without --no-deps Compose would restart Redis, which
             #    still serves the older services with their password.
-            $COMPOSE up -d --build --no-deps identity-service
+            $COMPOSE up -d --no-build --no-deps identity-service
             # 3) Non-masked liveness then readiness (architecture.md §9.3). Fail job on failure.
             bash infra/scripts/wait-identity-probes.sh
             # 3a) Marketplace schemas (D-084): pinned Flyway, validate before and after, no clean or
             #     baseline. The backup step already ran the same check before any change; a failure here
             #     comes after Keycloak and identity-service were replaced, and before the market services.
             bash infra/scripts/marketplace-flyway-dev.sh
-            # 3b) Every remaining application service is built from this SHA and recreated, so no
+            # 3b) Every remaining application service was built from this SHA above and is recreated, so no
             #     service keeps an image from an earlier revision (labels checked at the end). The
-            #     financial services are only built here; step 5 starts them.
-            $COMPOSE build competition-service contract-service
-            $COMPOSE up -d --build --force-recreate --no-deps opportunity-service notification-service \
+            #     financial services stay stopped; step 5 starts them.
+            $COMPOSE up -d --no-build --force-recreate --no-deps opportunity-service notification-service \
               audit-service config-service
             # 4) Edge / PWA / Admin after identity probes pass.
-            $COMPOSE up -d --build frontend kong
+            $COMPOSE up -d --no-build frontend kong
             # The running panel stays until its database login and secrets are delivered below: a release
             # that ends early must not leave Admin closed. Only a new host has none, and the edge needs its name.
-            $COMPOSE build admin-panel
-            [[ -n "$($COMPOSE ps -q admin-panel </dev/null)" ]] || $COMPOSE up -d --no-deps admin-panel
+            [[ -n "$($COMPOSE ps -q admin-panel </dev/null)" ]] || $COMPOSE up -d --no-build --no-deps admin-panel
             # Kong reads its declarative file only at start, and Compose does not see a changed file.
             $COMPOSE run --rm --no-deps -T kong kong config parse /kong/kong.yml </dev/null
             $COMPOSE up -d --force-recreate --no-deps kong
@@ -542,7 +541,8 @@ jobs:
             bash infra/scripts/admin-runtime-provision.sh
             # D-161/D-163: operator token exchange, signing-key publisher and Agent. Idempotent. Until it
             # has run once, Admin commands are refused (fail closed); nothing else depends on it.
-            bash infra/scripts/admin-operator-contract-provision.sh
+            START="$COMPOSE up -d --no-build --force-recreate admin-signing-keys-publisher vault-agent-signing-keys" \
+              bash infra/scripts/admin-operator-contract-provision.sh
             # D-163: realm, clients and Agents of the main-plane services (configuration reads first).
             bash infra/scripts/service-identity-provision.sh
             # notification-service secrets: read-only AppRole, contact keyring (created once), Agent. The

@@ -22,6 +22,20 @@ sync = text.index("- name: Sync checkout to VPS")
 assert text.index("# sources:begin") < sync < apply < build < text.index("# hold:begin"), "order in deploy-vps.yml"
 PY
 ok "the workflow writes the list before the sync and applies it before the first build"
+# One build per image and release: each asks the registry for its base, which takes minutes when it does not answer.
+python3 - "$WORKFLOW" <<'PY' || bad "an application image is built a second time"
+import re, sys
+text = open(sys.argv[1], encoding="utf-8").read()
+first = re.search(r'for service in ([^;]+); do\n\s+\$COMPOSE build "\$service" </dev/null\n\s+done\n', text)
+later = [line for line in text[first.end():].splitlines() if not line.lstrip().startswith("#")]
+assert not [line for line in later if "--build" in line or "$COMPOSE build" in line]
+names = first[1].replace("\\", " ").split()
+for name in ("identity-service", "opportunity-service", "notification-service", "audit-service", "config-service",
+             "competition-service", "contract-service", "frontend", "admin-panel", "admin-signing-keys-publisher"):
+    assert name in names, name
+assert 'START="$COMPOSE up -d --no-build --force-recreate admin-signing-keys-publisher' in text
+PY
+ok "every application image is built once, before the first change"
 
 repo="$T/repo"; mkdir -p "$repo"/{admin/src/pages/api,frontend/src,infra,packages/shared/src,packages/shared/test,services/identity-service/{src,flyway/sql}}
 (cd "$repo" && git init -q && echo 1 >admin/src/pages/api/[id].ts && echo 2 >frontend/src/a.ts && echo 3 >packages/shared/src/index.ts &&
