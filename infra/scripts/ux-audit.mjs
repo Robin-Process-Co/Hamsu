@@ -3277,6 +3277,115 @@ const undertaking = (lang, stop) => async (page) => {
 };
 
 /** Confirmation of a result by one side (D-291). Every answer is SIMULATED; no message is sent. */
+const INVOICE = "00000000-0000-4000-8000-000000000a11";
+const payerInvoice = (n, over = {}) => ({
+  invoiceId: `00000000-0000-4000-8000-000000000a1${n}`, invoiceNumber: `INV-1405-00000${n}`, allocationId: ALLOCATION[0], opportunityId: OPPORTUNITY,
+  opportunityTitle: n === 3 ? null : "Synthetic base oil SN-150", liableSide: "organizer", currency: "IRR", feeBasisAmount: "18600000000", feeAmount: "186000000", feeRatePercent: "1",
+  tariffModel: "fixed", status: "debt_posted", outstanding: true, outstandingAmount: "186000000", issuedAt: at(-20), settledAt: null, statusNotice: null, ...over,
+});
+const paid = () => ({ status: "settled", outstanding: false, outstandingAmount: "0", settledAt: at(-2) });
+
+/** The payer's invoices: the unpaid ones first, the others one tab away and kept in the address. */
+const invoiceList = (stop) => (lang) => async (page) => {
+  const asked = [];
+  await mainForm(page, lang, "/finance/invoices", () => null, TEST_ACCOUNT());
+  await page.route(/\/api\/v1\/invoices\?/, (r) => {
+    const query = new URL(r.request().url()).searchParams;
+    asked.push(query.get("outstanding"));
+    if (stop === "off") return r.fulfill({ status: 503, json: { code: "FINANCIAL_READ_DISABLED" } });
+    const unpaid = [payerInvoice(1), payerInvoice(2, { status: "issued", statusNotice: "payment_confirmation_withdrawn" })];
+    return r.fulfill({ json: { items: stop === "empty" ? [] : query.get("outstanding") === "true" ? unpaid : [...unpaid, payerInvoice(3, paid())], nextCursor: null } });
+  });
+  await page.reload({ waitUntil: "load" });
+  const words = lang === "fa" ? { all: "همه", none: "صورتحساب پرداخت‌نشده‌ای ندارید", off: "هنوز باز نشده است" } : { all: "All", none: "You have no unpaid invoices", off: "cannot be viewed yet" };
+  const panel = page.getByRole("tabpanel");
+  if (stop) return panel.getByText(words[stop === "off" ? "off" : "none"], { exact: false }).waitFor();
+  await panel.getByText("INV-1405-000002").waitFor();
+  check((await panel.getByText("INV-1405-000003").count()) === 0 && asked.every((value) => value === "true"), "only the unpaid invoices first");
+  await page.getByRole("tab", { name: words.all, exact: true }).click();
+  await panel.getByText("INV-1405-000003").waitFor();
+  await panel.getByText(lang === "fa" ? /^شناسهٔ فرصت: / : /^Opportunity identifier: /).waitFor();
+  check(new URL(page.url()).searchParams.get("show") === "all", "the choice in the address");
+};
+
+/** One invoice and its receipts. The service alone says whether a receipt can be sent. */
+const invoiceReceipts = (stop) => (lang) => async (page) => {
+  const words = lang === "fa"
+    ? { send: "ارسال رسید", sent: "رسید دریافت شد", unknown: "نمی‌دانیم رسید ثبت شد یا نه", missing: "پروندهٔ رسید را انتخاب کنید", details: "جزئیات", limit: "به سقف تعداد رسید رسیده‌اید", off: "فعلاً در دسترس نیست", closed: "دیگر رسید نمی‌پذیرد", notPaid: "پرداخت هنوز تأیید نشده است", reason: "رسید خوانا نیست", withdrawn: "زمان لغو تأیید" }
+    : { send: "Send receipt", sent: "Receipt received", unknown: "We cannot tell whether the receipt was recorded", missing: "Choose the receipt file", details: "Details", limit: "has reached its limit of receipts", off: "cannot be sent at the moment", closed: "takes no more receipts", notPaid: "The payment is not confirmed yet", reason: "The receipt is not readable", withdrawn: "Withdrawn" };
+  const receipt = (n, reviewStatus, over = {}) => ({ receiptId: `00000000-0000-4000-8000-000000000b1${n}`, invoiceId: INVOICE, transactionReference: `SYN-REF-${n}`, reviewStatus, uploadedAt: at(-n), rejectionReason: null, ...over });
+  const receipts = stop === "reviewed" ? [receipt(3, "rejected", { rejectionReason: "unreadable" }), receipt(2, "accepted_for_confirmation"), receipt(1, "under_review", { transactionReference: null })] : stop === "settled" ? [receipt(1, "accepted_for_confirmation")] : [];
+  const upload = { limit: "limit_reached", settled: "invoice_closed" }[stop] ?? null;
+  const withdrawn = { statusNotice: "payment_confirmation_withdrawn", confirmations: [{ sequence: 1, paidAt: at(-12), confirmedAt: at(-10), state: "withdrawn", withdrawnAt: at(-4) }], history: [{ previousStatus: "debt_posted", resultingStatus: "settled", cause: "payment_confirmed", confirmationSequence: 1, recordedAt: at(-10) }, { previousStatus: "settled", resultingStatus: "debt_posted", cause: "confirmation_withdrawn", confirmationSequence: 1, recordedAt: at(-4) }] };
+  const detail = { ...payerInvoice(1, stop === "settled" ? paid() : {}), confirmations: [], history: [], ...(stop === "history" ? withdrawn : {}) };
+  const posts = [];
+  await mainForm(page, lang, `/finance/invoices/${INVOICE}${stop === "history" ? "?tab=history" : ""}`, (pathname) => (pathname === `/api/v1/invoices/${INVOICE}` ? detail : null), TEST_ACCOUNT());
+  await page.route("**/api/v1/payments/invoices/*/receipts", (r) => {
+    if (stop === "off") return r.fulfill({ status: 503, json: { code: "RECEIPT_ROUTES_NOT_AVAILABLE" } });
+    if (r.request().method() === "GET") return r.fulfill({ json: { invoiceId: INVOICE, upload: { open: upload === null, reason: upload }, receipts } });
+    const headers = r.request().headers();
+    posts.push([headers["idempotency-key"], headers["x-file-name"], headers["x-transaction-reference"], headers["content-type"]]);
+    if (stop === "unknown" && posts.length === 1) return r.abort();
+    receipts.push(receipt(1, "uploaded"));
+    return r.fulfill({ status: 201, json: receipts.at(-1) });
+  });
+  await page.reload({ waitUntil: "load" });
+  const panel = page.getByRole("tabpanel");
+  const says = { limit: words.limit, off: words.off, settled: words.closed, reviewed: words.reason, history: words.withdrawn }[stop];
+  if (says) {
+    await panel.getByText(says, { exact: false }).first().waitFor();
+    const send = panel.getByRole("button", { name: words.send });
+    if (stop === "history") {
+      const text = await page.locator("main").innerText();
+      check(text.includes(lang === "fa" ? "تأیید قبلی پرداخت شما لغو شده" : "Your previous payment confirmation has been withdrawn"), "the withdrawal explained");
+      check(!/مبلغ را به حساب رسمی|Transfer the amount/.test(text), "no request to pay again beside it");
+      check((await page.locator("main").locator('a[href$="/auth/support"]').count()) === 1, "the way to support");
+    }
+    check((await send.count()) === (stop === "reviewed" ? 1 : 0), "a form only where the service takes a receipt");
+    return check((await panel.getByText(words.notPaid).count()) === (stop === "reviewed" ? 1 : 0), "an accepted receipt never told as a confirmed payment");
+  }
+  const send = panel.getByRole("button", { name: words.send });
+  await send.click();
+  await panel.getByText(words.missing).waitFor();
+  check(posts.length === 0, "nothing sent without a file");
+  await page.locator("#receipt-file").setInputFiles({ name: "رسید sample.png", mimeType: "image/png", buffer: Buffer.from("synthetic") });
+  await page.locator("#receipt-reference").fill("SYN-REF-1");
+  await page.getByRole("tab", { name: words.details }).click();
+  await page.getByRole("tab").first().click();
+  check((await page.locator("#receipt-reference").inputValue()) === "SYN-REF-1", "the typed reference kept while another tab is open");
+  await send.dblclick();
+  if (stop === "unknown") {
+    await panel.getByText(words.unknown).waitFor();
+    check(posts.length === 1 && (await page.locator("#receipt-reference").inputValue()) === "SYN-REF-1", "one request and the form kept");
+    return panel.scrollIntoViewIfNeeded();
+  }
+  await panel.getByText(words.sent).waitFor();
+  await panel.getByText("SYN-REF-1").waitFor();
+  check(posts.length === 1 && posts[0][1] === encodeURIComponent("رسید sample.png") && posts[0][2] === "SYN-REF-1" && posts[0][3] === "image/png", `one receipt for a double click, got ${JSON.stringify(posts)}`);
+  check((await page.locator("#receipt-reference").inputValue()) === "", "an empty form after the answer");
+};
+
+/** A lost answer, then the same receipt twice more, first while the service fails: the same key each time, so it is recorded once. */
+const invoiceSentAgain = (lang) => async (page) => {
+  const keys = [];
+  page.on("request", (r) => { if (r.method() === "POST" && r.url().endsWith("/receipts")) keys.push(r.headers()["idempotency-key"]); });
+  await invoiceReceipts("unknown")(lang)(page);
+  const panel = page.getByRole("tabpanel");
+  const send = panel.getByRole("button", { name: lang === "fa" ? "ارسال رسید" : "Send receipt" });
+  let failed = 0;
+  await page.route("**/api/v1/payments/invoices/*/receipts", (r) => {
+    if (r.request().method() !== "POST" || failed > 0) return r.fallback();
+    failed += 1;
+    return r.fulfill({ status: 503, json: { code: "RECEIPT_SCAN_UNAVAILABLE" } });
+  });
+  await Promise.all([page.waitForResponse((r) => r.request().method() === "POST" && r.status() === 503), send.click()]);
+  await panel.getByText(lang === "fa" ? "نمی‌دانیم رسید ثبت شد یا نه" : "We cannot tell whether the receipt was recorded").waitFor();
+  check(failed === 1 && (await panel.getByText(lang === "fa" ? /بررسی ایمنی پرونده/ : /safety check/).count()) === 0, "never told as not recorded");
+  await send.click();
+  await panel.getByText(lang === "fa" ? "رسید دریافت شد" : "Receipt received").waitFor();
+  check(keys.length === 3 && new Set(keys).size === 1, "the same key for the same receipt");
+};
+
 const ALLOCATION = ["00000000-0000-4000-8000-0000000009b1", "00000000-0000-4000-8000-0000000009b2"];
 const confirmation = (lang, side, stop) => async (page) => {
   const words = lang === "fa"
@@ -3769,6 +3878,11 @@ const SURFACES = {
     ...["alone", "unavailable", "closed", "failed"].flatMap((stop) => both(`counterparty-${stop}`, (lang) => counterparty(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...both("offer-held", (lang) => offerHeld(lang, false)), ...both("competition-rules", workspaceTabs), ...both("competition-paused", competitionPaused), ...both("competition-paused-first", competitionPausedFirst),
     ...both("opportunity-paused", opportunityPaused), ...both("offers-paused", offersPaused),
+    ...both("invoices", invoiceList()),
+    ...["empty", "off"].flatMap((stop) => both(`invoices-${stop}`, invoiceList(stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
+    ...["sent", "reviewed"].flatMap((stop) => both(`invoice-${stop}`, invoiceReceipts(stop))),
+    ...["unknown", "limit", "off", "settled", "history"].flatMap((stop) => both(`invoice-${stop}`, invoiceReceipts(stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
+    ...both("invoice-sent-again", invoiceSentAgain).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...both("market-not-active", marketNotActive).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...both("market-test-account", (lang) => marketTestAccount(lang)).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...both("market-refusal-reasons", (lang) => marketTestAccount(lang, ["LEGAL_TEXT_NOT_ACCEPTED", "FEE_DEBT_OVERDUE"])).map(([name, go]) => [name, go, DEEP_WIDTHS]),
