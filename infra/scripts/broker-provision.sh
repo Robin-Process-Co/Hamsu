@@ -12,6 +12,9 @@
 # A broker that already runs does not read definitions.json again, so its queues and bindings are also
 # declared here: a service marks an event as sent only when a queue took it, and an event of a kind
 # that a release added and no queue is bound for would stay in its outbox and hold back all others.
+# The same file holds the policy of the consumers' queues: a refused event leaves its queue only after
+# the dead-letter queue has confirmed it. A policy, not a queue argument, so it also covers a queue that
+# exists and leaves the declaration of every service version valid.
 # Overridable for tests: HAMSU_ROOT, COMPOSE, HAMSU_DEFINITIONS.
 set -euo pipefail
 umask 077
@@ -80,5 +83,13 @@ wanted=$(python3 -c 'import json, sys
 for b in json.load(open(sys.argv[1]))["bindings"]: print(b["source"], b["destination"], b["routing_key"], sep="\t")' "$DEFINITIONS") || fail "definitions.json cannot be parsed"
 while IFS= read -r binding; do
   grep -qxF -- "$binding" <<<"$bound" || fail "a binding of definitions.json is missing on the broker: $(tr '\t' ' ' <<<"$binding")"
+done <<<"$wanted"
+# This way of dead-lettering needs the feature flag; without it the policy would promise what does not happen.
+[[ "$(ctl eval 'rabbit_feature_flags:is_enabled(stream_queue).' </dev/null 2>/dev/null | tr -d '\r')" == true ]] || fail "the feature flag stream_queue is not enabled"
+set_policies=$(ctl list_policies --no-table-headers </dev/null) || fail "the policies cannot be read"
+wanted=$(python3 -c 'import json, sys
+for p in json.load(open(sys.argv[1]))["policies"]: print(p["name"])' "$DEFINITIONS") || fail "definitions.json cannot be parsed"
+while IFS= read -r policy; do
+  [[ -z "$policy" ]] || awk -F'\t' -v name="$policy" '$2 == name { found = 1 } END { exit !found }' <<<"$set_policies" || fail "a policy of definitions.json is missing on the broker: $policy"
 done <<<"$wanted"
 echo "broker: PASS"
