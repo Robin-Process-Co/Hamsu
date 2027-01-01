@@ -1,12 +1,18 @@
-# Read-only look: one yes/no. No address, number or secret is printed.
+# Read-only look: a count and yes/no. No address, number or secret is printed.
 set -uo pipefail
 export LC_ALL=C HAMSU_ROOT=/opt/hamsu
 cd /opt/hamsu || exit 1
 date -u '+now %F %T'
 C="$(bash infra/scripts/compose-files.sh)"
-echo "the service sends this account no SMS: $(timeout 20 $C exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d identity -qAt' <<<"SET default_transaction_read_only = on; SELECT email FROM user_account LIMIT 1" 2>/dev/null | timeout 40 $C exec -T identity-service node -e '
-const {registrationLimited,testMailboxes,mayRegister}=require("./dist/registration-limit.js");
-const e=require("fs").readFileSync(0,"utf8").trim();
-console.log(!e.includes("@")?"unread":registrationLimited()&&(!testMailboxes().length||mayRegister(e))?"yes":"no")' 2>/dev/null || echo unread)"
-echo "the list entry has a tag of its own: $(sed -n 's/^REGISTRATION_TEST_MAILBOXES=//p' .env | grep -q '+' && echo yes || echo no)"
+echo "revision: $(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$($C ps -q identity-service)")"
+timeout 40 $C exec -T identity-service node -e '
+const { mayRegister, registrationLimited, testMailboxes } = require("/app/services/identity-service/dist/registration-limit.js");
+const { query } = require("/app/services/identity-service/dist/db.js");
+(async () => {
+  const { rows } = await query("SELECT email FROM user_account");
+  console.log("registration limited: " + (registrationLimited() ? "yes" : "no"));
+  console.log("valid entries of the list: " + testMailboxes().length);
+  console.log("accounts: " + rows.length + "; matched by the list: " + rows.filter((r) => mayRegister(r.email)).length);
+  process.exit(0);
+})().catch((e) => { console.log("not read: " + e.name); process.exit(0); });' </dev/null 2>&1 | grep -E '^(registration|valid|accounts|not read)|Cannot find' | cut -c1-120
 echo "== end"
