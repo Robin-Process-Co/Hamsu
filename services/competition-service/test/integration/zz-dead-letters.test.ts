@@ -223,6 +223,17 @@ test("dead letters of competition-service, over HTTP with a real broker: the Sup
             for (const change of [`UPDATE ${table} SET command_id = command_id`, `DELETE FROM ${table}`]) await assert.rejects(query(change), /./);
           }
           assert.equal(await count("dead_letter_command c WHERE to_jsonb(c)::text LIKE '%content-not-shown%'"), 0);
+
+          // ---- an activation whose cancellation stands in the same queue: the cancellation first, then it is too late ----
+          const stopped = await publish(soon(), false);
+          const itsActivation = envelope("opportunity.activated", stopped.opportunityId, { rule_version: "competition-v1", activated_at: activatedAt });
+          const itsCancellation = envelope("opportunity.cancelled", stopped.opportunityId, { cancelled_at: new Date().toISOString() });
+          await queue.put(itsActivation, itsCancellation);
+          assert.deepEqual(codeOf(await ask(itsActivation)), [409, "DEAD_LETTER_ORDER"]);
+          assert.deepEqual(await phaseOf(stopped.opportunityId), ["open", false]);
+          assert.deepEqual(await replay(itsCancellation), [200, "applied", true]);
+          assert.deepEqual(codeOf(await ask(itsActivation)), [409, "DEAD_LETTER_TOO_LATE"]);
+          assert.deepEqual(await phaseOf(stopped.opportunityId), ["cancelled", false]);
           // No payment was applied by any of this.
           assert.equal(await count("invoice_settlement"), 0);
         });

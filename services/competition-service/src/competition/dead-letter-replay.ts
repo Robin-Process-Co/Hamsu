@@ -35,6 +35,10 @@ const ofItsRecord = (item: HeldDeadLetter): ReplayRefusal | null => {
   return typeof id === "string" && id.toLowerCase() === item.letter.aggregateId ? null : "DEAD_LETTER_UNREADABLE";
 };
 
+/** A cancellation of the same opportunity stands in the same queue: it is replayed before anything that opens. */
+const cancellationWaits = (item: HeldDeadLetter, all: readonly HeldDeadLetter[]): boolean =>
+  all.some((other) => other.letter.eventType === CANCELLED && other.letter.aggregateId === item.letter.aggregateId);
+
 /**
  * A publication creates the competition. Its cancellation, when one stands in the same queue, goes first: the
  * publication then creates the competition as cancelled (TD-006). One whose own end has passed is not
@@ -44,7 +48,7 @@ const ofItsRecord = (item: HeldDeadLetter): ReplayRefusal | null => {
 const publication: ReplayRule = async (item, all) => {
   const wrong = ofItsRecord(item);
   if (wrong) return wrong;
-  if (all.some((other) => other.letter.eventType === CANCELLED && other.letter.aggregateId === item.letter.aggregateId)) return "DEAD_LETTER_ORDER";
+  if (cancellationWaits(item, all)) return "DEAD_LETTER_ORDER";
   const end = payloadOf(item).end_time;
   if (typeof end !== "string" || !Number.isFinite(Date.parse(end))) return "DEAD_LETTER_UNREADABLE";
   const [{ passed }] = await query<{ passed: boolean }>("SELECT $1::timestamptz <= clock_timestamp() AS passed", [new Date(Date.parse(end)).toISOString()]);
@@ -56,10 +60,14 @@ const publication: ReplayRule = async (item, all) => {
  * cancelled competition it comes too late. For one that is activated already it is let through and ends
  * without effect, which takes the message out of the queue. The handler checks the same inside its own
  * transaction, and the time against the end.
+ *
+ * Its cancellation, when one stands in the same queue, goes first: an activation applied before it would open
+ * admission for an opportunity that is cancelled, and offers could be taken until someone replayed the other.
  */
-const activation: ReplayRule = async (item) => {
+const activation: ReplayRule = async (item, all) => {
   const wrong = ofItsRecord(item);
   if (wrong) return wrong;
+  if (cancellationWaits(item, all)) return "DEAD_LETTER_ORDER";
   const [known] = await query<{ phase: string }>("SELECT phase FROM competition_opportunity WHERE opportunity_id = $1", [item.letter.aggregateId]);
   if (!known) return "DEAD_LETTER_ORDER";
   return known.phase === "open" ? null : "DEAD_LETTER_TOO_LATE";
