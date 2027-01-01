@@ -65,6 +65,8 @@ function Calendar({ id, selected, onPick, onClose }: { id: string; selected: num
       End: () => setFocusDay(focusDay + 6 - inWeek),
       PageUp: () => shiftMonth(event.shiftKey ? -12 : -1),
       PageDown: () => shiftMonth(event.shiftKey ? 12 : 1),
+      // Chosen here and not by the click that follows: the rest of the key press may not reach the button that gets the focus.
+      Enter: () => onPick(focusDay),
     };
     const move = moves[event.key];
     if (!move) return;
@@ -151,7 +153,13 @@ export function DateField(props: {
   if (open && disabled) setOpen(false);
   const wrap = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  /** Closed from inside the calendar: the focus goes back to its button once the calendar has left the page. */
+  const returns = useRef(false);
 
+  useEffect(() => {
+    if (!open && returns.current) trigger.current?.focus();
+    returns.current = false;
+  }, [open]);
   useEffect(() => {
     if (!open) return undefined;
     const outside = (event: PointerEvent) => { if (!wrap.current?.contains(event.target as Node)) setOpen(false); };
@@ -165,8 +173,8 @@ export function DateField(props: {
     onChange(next);
   }
   function close() {
+    returns.current = true;
     setOpen(false);
-    trigger.current?.focus();
   }
 
   const format = "سال/ماه/روز به تقویم شمسی، مانند ۱۴۰۵/۰۹/۲۹.";
