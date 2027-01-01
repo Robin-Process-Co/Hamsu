@@ -7,7 +7,9 @@
   "topic_permissions": [],
   "parameters": [],
   "global_parameters": [],
-  "policies": [],
+  "policies": [
+    { "vhost": "/", "name": "consumer-queues", "pattern": ".*", "apply-to": "quorum_queues", "priority": 0, "definition": { "dead-letter-strategy": "at-least-once", "overflow": "reject-publish" } }
+  ],
   "queues": [
     { "name": "identity.events", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {} },
     { "name": "opportunity.events", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {} },
