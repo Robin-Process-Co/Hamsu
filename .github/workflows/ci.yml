@@ -658,7 +658,7 @@ jobs:
           REGISTRY_TOKEN: ${{ github.token }}
       - run: npm ci
       - run: npm run build:shared
-      - run: npm run build -w @hamsu/config-service -w @hamsu/opportunity-service -w @hamsu/competition-service -w @hamsu/identity-service -w @hamsu/notification-service
+      - run: npm run build -w @hamsu/config-service -w @hamsu/opportunity-service -w @hamsu/competition-service -w @hamsu/contract-service -w @hamsu/identity-service -w @hamsu/notification-service
       - name: Service identities with real Keycloak and Vault
         run: bash infra/scripts/service-identity.integration.sh
       - name: Stage and production Compose files, with both Keycloak servers in production mode

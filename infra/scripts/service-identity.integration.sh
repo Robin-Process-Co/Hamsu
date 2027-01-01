@@ -110,5 +110,12 @@ COMPETITION_TEST_URL=postgres://hamsu:synthetic@127.0.0.1:18432/competition \
 # The confirmation of a result: the adapter of competition-service and the routes of identity-service.
 IDENTITY_TEST_URL=postgres://hamsu:synthetic@127.0.0.1:18432/identity \
   node "$ROOT/infra/scripts/result-confirmation.pair.test.cjs" || FAIL=$((FAIL + 1))
+# Who may act in the connected journey: the gates of the three market services and the routes of identity-service.
+docker exec "$P-postgres" createdb -U hamsu admission
+for file in $(ls "$ROOT"/services/identity-service/flyway/sql/V*.sql | sort -V); do
+  docker exec -i "$P-postgres" psql -q -1 -v ON_ERROR_STOP=1 -U hamsu -d admission <"$file" >/dev/null
+done
+IDENTITY_TEST_URL=postgres://hamsu:synthetic@127.0.0.1:18432/admission \
+  node "$ROOT/infra/scripts/journey-admission.pair.test.cjs" || FAIL=$((FAIL + 1))
 echo "results pass=$PASS fail=$FAIL"
 [[ "$FAIL" -eq 0 ]]
