@@ -22,6 +22,7 @@ services:
       ACCESS_CODE_SMS_ENABLED: "false"
       RESULT_CONFIRMATION_SMS_ENABLED: "false" # Stage only (D-363)
       SYNTHETIC_PARTICIPATION_ENABLED: "false" # Stage only
+      IDENTITY_TEST_WINDOW_ENABLED: "false" # Stage only
       FEE_DEBT_SYNC_ENABLED: "false"
   opportunity-service:
     <<: *one-copy

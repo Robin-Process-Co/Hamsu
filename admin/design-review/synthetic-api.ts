@@ -52,6 +52,16 @@ const TEST_ACCOUNTS = [
     endedBy: TEST_ACCOUNT.addedBy, endedAt: at(-300), endReason: "پایان آزمون ساختگی." },
   { ...TEST_ACCOUNT, id: "00000000-0000-4000-8000-0000000009e4", userAccountId: "00000000-0000-4000-8000-000000000105", reason: "شرکت‌کنندهٔ ساختگی.", current: false, addedAt: at(-500), endsAt: at(-476) },
 ];
+const IDENTITY_TEST = {
+  reason: "دلیل ساختگی برای دیدن چیدمان صفحه.", costApproval: "تأیید ساختگی هزینه", openedBy: TEST_ACCOUNT.addedBy, endedBy: null, endedAt: null, endReason: null,
+};
+const IDENTITY_TESTS = [
+  { ...IDENTITY_TEST, id: "00000000-0000-4000-8000-0000000009f1", userAccountId: "00000000-0000-4000-8000-000000000101", current: true, openedAt: at(-1), endsAt: at(1),
+    asked: [{ step: "mobile_match", at: at(-0.5) }] },
+  { ...IDENTITY_TEST, id: "00000000-0000-4000-8000-0000000009f2", userAccountId: "00000000-0000-4000-8000-000000000102", current: false, openedAt: at(-30), endsAt: at(-28),
+    endedBy: TEST_ACCOUNT.addedBy, endedAt: at(-29), endReason: "پایان آزمون ساختگی.", asked: [{ step: "mobile_match", at: at(-29.8) }, { step: "identity_video", at: at(-29.5) }, { step: "identity_inquiry", at: at(-29.5) }] },
+  { ...IDENTITY_TEST, id: "00000000-0000-4000-8000-0000000009f3", userAccountId: "00000000-0000-4000-8000-000000000102", current: false, openedAt: at(-60), endsAt: at(-58), asked: [] },
+];
 /** The evidence policy for foreign parties: invented rules, one version in each state. */
 const EVIDENCE_RULE = { jurisdiction: "", issuingAuthority: "", characters: "letters_digits", canEstablishParty: true };
 const EVIDENCE_RULES = [
@@ -665,6 +675,7 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
     return found ? [200, found] : [404, { code: "PRIVACY_REQUEST_NOT_FOUND" }];
   }],
   ["GET", /^identity\/test-accounts$/, () => [200, { open: true, maxDays: 30, entries: TEST_ACCOUNTS }]],
+  ["GET", /^identity\/identity-tests$/, () => [200, { open: true, maxHours: 24, steps: ["mobile_match", "identity_video", "identity_inquiry"], entries: IDENTITY_TESTS }]],
   ["GET", /^identity\/evidence-policies$/, () => [200, { ...EVIDENCE_RIGHTS, newest: 3, inForce: 2, versions: EVIDENCE_VERSIONS }]],
   ["GET", /^identity\/evidence-policies\/(\d+)$/, (m) => {
     const found = EVIDENCE_VERSIONS.find((entry) => String(entry.version) === m[1]);

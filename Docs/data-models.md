@@ -547,6 +547,8 @@ Whether an approval takes one or two people is the newest row of `approval_mode_
 
 `synthetic_test_account` (V37, D-299, D-362): accounts of invented people for acceptance sessions on Test/Stage. `user_account_id`, `reason`, `added_by`, `added_at`, `ends_at` (at most 30 days later), the test verification of the Super Admin (`test_verified_at`, `test_verified_by`, `test_verify_reason`) and the early end (`ended_at`, `ended_by`, `end_reason`). Each of the two is written once; nothing else changes and no row is removed. The test verification writes no verification case, no provider result and no identifier; it creates a trading party when the account has none.
 
+`identity_test_window` (V40): the time in which one person's own identity may be checked at the provider on Test/Stage (`kyc-eligibility.md` §14.3). `user_account_id`, `reason`, `cost_approval` (where price and limit are approved), `opened_by`, `opened_at`, `ends_at` (at most 24 hours later) and the early end (`ended_at`, `ended_by`, `end_reason`), written once; nothing else changes and no row is removed. What was asked in it is in `provider_call_attempt`. No identity data.
+
 Every decision, return and status change is one row of `verification_decision_audit`. Its rows are never changed or removed (V23, trigger). `sole_approval` (V29) says whether one person completed the approval alone; if another person's first approval still stands, it is false. It is empty for entries that the setting of D-352 does not cover and for earlier rows.
 
 Display labels in the specification §13 are proposed UX labels; mapping to authoritative state machines remains a reconciliation dependency—do not invent new executable states solely from those labels.

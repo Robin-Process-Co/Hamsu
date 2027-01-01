@@ -212,6 +212,7 @@ Ten flat groups are hard to scan. This revision recommends **eight** top-level g
 | `privacy-requests` | destination | «درخواست‌های حریم خصوصی» | `/identity/privacy-requests` |
 | `category-corrections` | destination | «اصلاح نوع حساب» | `/identity/category-corrections` |
 | `test-accounts` | destination | «حساب‌های آزمایشی» | `/identity/test-accounts` |
+| `identity-tests` | destination | «نوبت‌های احراز هویت» | `/identity/identity-tests` |
 | `evidence-policies` | destination | «مدارک هویتی خارجی» | `/identity/evidence-policies` |
 | `communications` | group (F) | «ارتباطات» | — |
 | `smtp` | destination | «تنظیمات ایمیل» | `/communications/providers/smtp` |
@@ -491,6 +492,17 @@ Convention for each row:
 | **Roles / permissions** | `kyc:evidence_policy:prepare` or `kyc:evidence_policy:approve` to read; preparing needs the first, approving and ending the second (**D-318**, **D-356**). |
 | **Key rules** | A draft starts from the rules of the newest version and is sent whole with a note on the change; a recorded version is never edited. When somebody else prepared a version meanwhile, the page says so and sends nothing until the operator chooses to go on. Only the newest draft can be approved. Whoever prepared it is told that another person approves, except the Super Admin while one approver is set. A second question comes before every command. Without a version in force no foreign evidence is accepted, and the page says so. |
 | **Status** | **Approved and implementable** |
+
+#### 3.2.18 Time for a real identity check
+
+| Field | Content |
+|---|---|
+| **Title** | «نوبت‌های احراز هویت» / Time for a real identity check |
+| **Route** | `/identity/identity-tests` with the tabs current, ended and open |
+| **Description** | The limited time in which one person's own identity may be checked at the provider on Test/Stage (`kyc-eligibility.md` §14.3). The Super Admin opens it for one account and ends it. |
+| **Roles / permissions** | Singleton Super Admin only. Not a Permission Catalog key; nobody can be granted it. |
+| **Key rules** | The page says that opening asks nothing and switches no provider service on, that each step is asked once for an account in 30 days, that a lost answer counts as used, and that no new entry opens for the account until 30 days after the last question, nor while both SMS codes of these 30 days are used. It shows which steps were asked, never what was answered, with the time of the reading; it reads again when the operator returns and when the entry ends. After an opening with an unknown result it says that an entry is open for this account and leads to it. While the setting is off it says so, offers no form and can still end an entry. One entry is open at a time. Every step needs a reason and a second question; opening also needs where price and limit are approved. |
+| **Status** | **Implementable**; without effect while the server setting is off |
 
 ---
 
