@@ -93,6 +93,11 @@ is "one address per line is a list too" "A=b REGISTRATION_TEST_MAILBOXES=box@exa
 is "without a list nobody is left on it" "A=b REGISTRATION_TEST_MAILBOXES= RESULT_CONFIRMATION_TEST_MOBILE=" "$(register stage "")"
 is "another host keeps its file" "A=b REGISTRATION_TEST_MAILBOXES=old@example.test" "$(register production box@example.test)"
 is "anything else is refused" "refused A=b REGISTRATION_TEST_MAILBOXES=old@example.test" "$(register stage 'box@example.test$(id)' | paste -sd' ')"
+for list in , no-address 'box@' '@example.test,box'; do
+  is "a list without one valid address is refused: $list" "refused A=b REGISTRATION_TEST_MAILBOXES=old@example.test" "$(register stage "$list" | paste -sd' ')"
+  is "and it is not printed" 0 "$(grep -cF -- "$list" "$DIR/out" || true)"
+done
+is "one valid address is enough" "A=b REGISTRATION_TEST_MAILBOXES=no-address,Box@Example.test RESULT_CONFIRMATION_TEST_MOBILE=" "$(register stage 'no-address,Box@Example.test')"
 is "a stage host gets the test number, and it replaces nothing else" "A=b REGISTRATION_TEST_MAILBOXES=b@example.test RESULT_CONFIRMATION_TEST_MOBILE=+989120009999" "$(register stage b@example.test $'+98 912 000 9999\n')"
 is "two numbers are refused, and the file stays" "refused A=b REGISTRATION_TEST_MAILBOXES=old@example.test" "$(register stage b@example.test '09120009999,09120009998' | paste -sd' ')"
 is "a refused number is not printed" 0 "$(grep -c 0912 "$DIR/out" || true)"
