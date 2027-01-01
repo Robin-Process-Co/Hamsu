@@ -38,6 +38,7 @@ services:
   identity-service:
     environment:
       NODE_ENV: production
+      HAMSU_APP_ENV: stage
       ACCESS_CODE_SMS_ENABLED: "true"
   opportunity-service: *production-mode
   competition-service: *production-mode

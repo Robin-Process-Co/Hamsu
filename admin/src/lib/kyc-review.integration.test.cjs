@@ -548,6 +548,36 @@ async function run() {
     assert.equal((await send(saSession, "GET")).statusCode, 200);
   }
 
+  // Test accounts: the Super Admin only, only the known steps and fields, and the reason stays out of the audit record.
+  {
+    const handler = require("../pages/api/identity/test-accounts/[[...path]]").default;
+    const send = async (sessionId, method, path = [], body = undefined, origin = undefined) => {
+      identityCalls.length = 0;
+      const res = mockRes();
+      await handler(mockReq({ sessionId, method, query: { path }, body, ...(origin === false ? { origin } : {}) }), res);
+      return res;
+    };
+    const entry = "5f0c1f4e-6a4b-4a51-9a63-0a4b5a1f7c11";
+    const added = { userAccountId: entry, days: 5, reason: "Synthetic words" };
+    assert.deepEqual([(await send(undefined, "GET")).statusCode, (await send(opSession, "GET")).body.code], [401, "SUPER_ADMIN_ONLY"]);
+    assert.deepEqual([(await send(opSession, "POST", [], added)).statusCode, (await send(saSession, "POST", [], added, false)).statusCode, identityCalls.length], [403, 403, 0]);
+    assert.deepEqual([(await send(saSession, "POST", [entry, "approve"], added)).statusCode, (await send(saSession, "POST", ["x", "end"], added)).statusCode,
+      (await send(saSession, "GET", [entry, "end"])).statusCode, (await send(saSession, "DELETE")).statusCode, identityCalls.length], [404, 404, 405, 405, 0]);
+    identityReply = { status: 200, body: { id: entry } };
+    for (const [path, body, url, code] of [
+      [[], added, "/internal/identity/test-accounts", "admin.kyc.test_account.add"],
+      [[entry, "verify"], { reason: "Synthetic words" }, `/internal/identity/test-accounts/${entry}/verify`, "admin.kyc.test_account.verify"],
+      [[entry, "end"], { reason: "Synthetic words" }, `/internal/identity/test-accounts/${entry}/end`, "admin.kyc.test_account.end"],
+    ]) {
+      assert.equal((await send(saSession, "POST", path, { ...body, operatorId: "forged" })).statusCode, 200, url);
+      const sent = identityCalls[identityCalls.length - 1];
+      assert.ok(sent.url.endsWith(url), sent.url);
+      assert.deepEqual(JSON.parse(sent.init.body), body);
+      assert.equal(await adminAuditCount(code, "success"), 1, code);
+    }
+    assert.equal((await send(saSession, "GET")).statusCode, 200);
+  }
+
   // Privacy requests: the Super Admin only, only the known steps and fields, and nothing written goes into the audit record.
   {
     const privacyHandler = require("../pages/api/privacy-requests/[[...path]]").default;

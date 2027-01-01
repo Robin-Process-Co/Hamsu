@@ -18,7 +18,9 @@ services:
   identity-service:
     <<: *two-copies
     environment:
+      HAMSU_APP_ENV: production
       ACCESS_CODE_SMS_ENABLED: "false"
+      SYNTHETIC_PARTICIPATION_ENABLED: "false" # Stage only
   opportunity-service: *one-copy
   competition-service: *one-copy
   contract-service: *one-copy

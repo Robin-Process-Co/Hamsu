@@ -1,5 +1,6 @@
 import { ConflictException, HttpException, HttpStatus } from "@nestjs/common";
 import { query } from "../db";
+import { isTestAccount } from "../participation/synthetic-account";
 
 export type ProviderStep = "mobile_match" | "company_form" | "identity_video" | "identity_inquiry";
 
@@ -46,6 +47,10 @@ export async function withProviderCall<T>(userAccountId: string, step: ProviderS
     asked = true;
   };
   try {
+    // Asked after the attempt is recorded, so an account cannot be listed in between. An invented person is nobody to ask about.
+    if (await isTestAccount(userAccountId)) {
+      throw new ConflictException({ code: "TEST_ACCOUNT_NOT_SENT", message: "This is a test account. Nothing is sent to an identity provider." });
+    }
     return await work(asks);
   } catch (err) {
     // The service is switched off or has no grant: nothing was sent to it.

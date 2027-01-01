@@ -391,6 +391,8 @@ services:
       IDENTITY_NOTICE_EVENTS_ENABLED: "false"
       # The alerts of the malware scanner (D-343). A literal: turned on by a reviewed change once a scanner is configured.
       MALWARE_SCAN_ALERTS_ENABLED: "false"
+      # Test accounts for acceptance sessions (D-299, D-362). A literal: turned on by a reviewed change in the stage file only.
+      SYNTHETIC_PARTICIPATION_ENABLED: "false"
       # Its waiting marketplace files, read over the same identity.
       OPPORTUNITY_INTERNAL_URL: http://opportunity-service:3002
       # Questions to the identity provider per account and step within 24 hours (D-344).

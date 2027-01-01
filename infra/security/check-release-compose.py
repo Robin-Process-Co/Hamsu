@@ -56,6 +56,10 @@ def problems(services: dict, target: str) -> list[str]:
             found.append(f"{name}: HAMSU_APP_ENV is not {expected}")
         if environment(name).get("ADMIN_BOOTSTRAP_DEV_CREDENTIALS") != "false":
             found.append(f"{name}: development sign-in is not switched off")
+    if environment("identity-service").get("HAMSU_APP_ENV") != expected:
+        found.append(f"identity-service: HAMSU_APP_ENV is not {expected}")
+    if target == "prod" and environment("identity-service").get("SYNTHETIC_PARTICIPATION_ENABLED") != "false":
+        found.append("identity-service: SYNTHETIC_PARTICIPATION_ENABLED is not switched off")
     for name in (*APPLICATION, "kong"):
         copies = 2 if target == "prod" and name not in ONE_COPY else 1
         if ((services.get(name, {}).get("deploy") or {}).get("replicas") or 1) != copies:

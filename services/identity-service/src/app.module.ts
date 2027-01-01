@@ -4,6 +4,7 @@ import { AuthController } from "./auth.controller";
 import { RegisterController } from "./register.controller";
 import { RegistrationController } from "./registration.controller";
 import { ApprovalModeController } from "./approval-mode.controller";
+import { SyntheticAccountController } from "./participation/synthetic-account.controller";
 import { SupportController } from "./support.controller";
 import { AuthService } from "./auth.service";
 import { RegistrationService } from "./registration.service";
@@ -61,6 +62,7 @@ import { PartyRestrictionWorker } from "./participation/party-restriction.worker
     LoginTransactionController,
     SupportController,
     ApprovalModeController,
+    SyntheticAccountController,
     KycController,
     KycCommandController,
     DocumentScanController,
