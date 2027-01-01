@@ -89,7 +89,25 @@ export async function inGroups<T>(items: readonly T[], read: (item: T) => Promis
   for (let i = 0; i < items.length; i += IDENTITY_READS_AT_ONCE) await Promise.all(items.slice(i, i + IDENTITY_READS_AT_ONCE).map(read));
 }
 
-export async function testStandingOf(partyIds: readonly string[]): Promise<{ listed: Set<string>; unread: Set<string> }> {
+export type TestListing = { listed: Set<string>; unread: Set<string> };
+
+/**
+ * The test mark of an event about one allocation (D-362), from a listing read before the transaction.
+ * `null` as listing: the environment's own gates decide, nobody is asked, the mark is false. `undefined`:
+ * the rule applies or not, and nobody was asked on this path: null, "not known", where only test accounts
+ * may act, false elsewhere. With a listing: true when every party was read as a listed test account,
+ * false when one was read as not listed, null when neither can be said because an answer could not be
+ * read or a party was not among those asked. null is never a "no": nobody checked.
+ */
+export function testMarkOf(listing: TestListing | null | undefined, parties: readonly string[], asked?: ReadonlySet<string>): boolean | null {
+  if (listing === null) return false;
+  if (listing === undefined) return syntheticOnly() ? null : false;
+  const unknown = (partyId: string) => listing.unread.has(partyId) || (asked !== undefined && !asked.has(partyId));
+  if (parties.some((partyId) => !listing.listed.has(partyId) && !unknown(partyId))) return false;
+  return parties.every((partyId) => listing.listed.has(partyId)) ? true : null;
+}
+
+export async function testStandingOf(partyIds: readonly string[]): Promise<TestListing> {
   const listed = new Set<string>();
   const unread = new Set<string>();
   await inGroups([...new Set(partyIds)], async (partyId) => {

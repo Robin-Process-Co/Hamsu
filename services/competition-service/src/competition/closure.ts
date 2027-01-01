@@ -7,7 +7,9 @@ import { evaluate } from "../domain/scoring";
 import { query, withTransaction } from "../infra/db";
 import { cancelPendingJobs, deferJob, finishJob, scheduleJob, type Job } from "../infra/jobs";
 import { enqueueEvent } from "../infra/outbox";
+import { testMarkOf, testStandingOf, type TestListing } from "../infra/party-test-standing-port";
 import { confirmationRetrySeconds, resultConfirmationPort } from "../infra/result-confirmation-port";
+import { syntheticOnly } from "../infra/synthetic-only";
 import { stopInstructions } from "./offers";
 import { FREEZING_CAUSE, recordFreezeStep } from "./freeze";
 import { KNOWN_CAUSES, partyRestrictionState, partyRestrictionSyncEnabled } from "./party-restriction";
@@ -28,6 +30,23 @@ import {
 } from "./store";
 
 export const END_JOB = "competition_end";
+
+/** What identity said about the parties of a competition, read before the transaction that selects. */
+type AskedBefore = { listing: TestListing; parties: Set<string> };
+/**
+ * Where only test accounts may act (D-362): the organizer and everybody who holds an offer are asked
+ * before the end runs, for the test mark of the selections alone. Nothing is decided by it, and an offer
+ * made after this reading gets "not known". Elsewhere nobody is asked.
+ */
+async function askedBeforeEnd(opportunityId: string): Promise<AskedBefore | undefined> {
+  if (!syntheticOnly()) return undefined;
+  const rows = await query<{ party_id: string }>(
+    `SELECT organizer_party_id AS party_id FROM competition_opportunity WHERE opportunity_id = $1
+     UNION SELECT participant_party_id FROM offer WHERE opportunity_id = $1`,
+    [opportunityId]);
+  const parties = new Set(rows.map((r) => r.party_id));
+  return { listing: await testStandingOf([...parties]), parties };
+}
 export const RESERVATION_JOB = "reservation_expiry";
 export const ALLOCATION_RESUME_JOB = "allocation_resume";
 
@@ -122,6 +141,7 @@ async function createAllocation(
   clock: Clock,
   isReserve: boolean,
   tiers: Tiers,
+  asked?: AskedBefore,
 ): Promise<string> {
   const allocationId = randomUUID();
   const expiresAt = addHours(clock, terms.responseHours);
@@ -194,6 +214,10 @@ async function createAllocation(
       // window is held no deadline runs: the real one comes with allocation.confirmation_deadline_extended.
       confirm_deadline: held ? null : expiresAt,
       window_held: held,
+      // D-362, the meaning of the mark on allocation.established: what identity said about both parties just
+      // before this selection. null where only test accounts may act and nobody was asked on this path (a
+      // reserve invited when quantity became free, a selection resumed later) or an answer could not be read.
+      synthetic_test: testMarkOf(asked?.listing, [competition.organizerPartyId, offer.participantPartyId], asked?.parties),
     },
   });
   return allocationId;
@@ -245,7 +269,7 @@ async function closeNoWinner(db: PoolClient, competition: Competition, reason: s
  * Runs at the end of the competition and again from the resume job while a hold lasts.
  * It is a no-op once any allocation row exists.
  */
-async function allocateInitial(db: PoolClient, competition: Competition, clock: Clock): Promise<void> {
+async function allocateInitial(db: PoolClient, competition: Competition, clock: Clock, asked?: AskedBefore): Promise<void> {
   const existing = await query("SELECT 1 FROM allocation WHERE opportunity_id = $1 LIMIT 1", [competition.opportunityId], db);
   if (existing.length > 0) return;
 
@@ -285,7 +309,7 @@ async function allocateInitial(db: PoolClient, competition: Competition, clock: 
   }
   await setHold(db, competition, null);
   for (const grant of outcome.grants) {
-    await createAllocation(db, competition, grant, byId.get(grant.offerId)!, resolved.terms, clock, false, tiered.tiers);
+    await createAllocation(db, competition, grant, byId.get(grant.offerId)!, resolved.terms, clock, false, tiered.tiers, asked);
   }
 }
 
@@ -331,6 +355,7 @@ async function cancelFrozenAtEnd(
 
 export async function runCompetitionEnd(job: Job, workerId: string, clockFn: ClockFn = dbClock): Promise<void> {
   const opportunityId = job.aggregateId!;
+  const asked = await askedBeforeEnd(opportunityId);
   await withTransaction(async (db) => {
     if (!(await lockCompetition(db, opportunityId))) return finishJob(db, job, workerId);
     const competition = (await loadCompetition(db, opportunityId))!;
@@ -440,7 +465,7 @@ export async function runCompetitionEnd(job: Job, workerId: string, clockFn: Clo
       db,
     );
 
-    await allocateInitial(db, competition, clock);
+    await allocateInitial(db, competition, clock, asked);
     await bumpLock(db, opportunityId);
     await finishJob(db, job, workerId);
   });

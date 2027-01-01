@@ -6,7 +6,7 @@ import type { Actor } from "../infra/identity";
 import { cancelPendingJobs, deferJob, finishJob, scheduleJob, type Job } from "../infra/jobs";
 import { enqueueEvent } from "../infra/outbox";
 import { partyStandingPort } from "../infra/party-standing-port";
-import { inGroups, testStandingOf } from "../infra/party-test-standing-port";
+import { inGroups, testMarkOf, testStandingOf, type TestListing } from "../infra/party-test-standing-port";
 import { syntheticOnly } from "../infra/synthetic-only";
 import { confirmationRetrySeconds, resultConfirmationPort, type IssuedCode, type Verified } from "../infra/result-confirmation-port";
 import { addHours, releaseAllocation, RESERVATION_JOB, settleOutcome } from "./closure";
@@ -185,11 +185,13 @@ async function standingNow(partyIds: string[]): Promise<Hold> {
  * read as not listed, and null, "not known", when neither of those could be said because an answer could
  * not be read. null is never a "no": nobody checked.
  */
-function establishedAsTest(listing: Listing | null, parties: string[]): boolean | null {
-  if (listing === null) return false;
-  if (parties.some((partyId) => !listing.listed.has(partyId) && !listing.unread.has(partyId))) return false;
-  return parties.every((partyId) => listing.listed.has(partyId)) ? true : null;
-}
+const establishedAsTest = (listing: Listing | null, parties: string[]): boolean | null => testMarkOf(listing, parties);
+/**
+ * The listing for the mark of an event that is sent without a hold reading: asked before the transaction,
+ * only where only test accounts may act. `undefined` elsewhere, which `testMarkOf` states as false.
+ */
+const listingFor = async (parties: Array<string | undefined>): Promise<TestListing | undefined> =>
+  syntheticOnly() && parties.every((partyId) => typeof partyId === "string") ? testStandingOf(parties as string[]) : undefined;
 /** Holds that do not end by themselves go to the administrator once; an unverified identity only waits. */
 const REFERRED = new Set(["TRADING_PARTY_SUPERSEDED", "PARTY_HOLDER_UNCLEAR"]);
 
@@ -203,7 +205,7 @@ const confirmersOf = (db: Db, allocationIds: string[]) =>
  */
 async function recordVerified(
   db: PoolClient, competition: Competition, targets: Row[], side: Side, confirmationId: string, partyId: string,
-  verified: Verified, requestId: string | null, clock: Clock,
+  verified: Verified, requestId: string | null, clock: Clock, listing: TestListing | null | undefined,
 ): Promise<Row[]> {
   const verifiedMs = Date.parse(verified.verifiedAt);
   const recorded: Row[] = [];
@@ -235,6 +237,9 @@ async function recordVerified(
         // The window end the side still pending has to meet.
         confirm_deadline: row.reservation_expires_at.toISOString(),
         participant_party_id: row.participant_party_id, organizer_party_id: competition.organizerPartyId,
+        // D-362, the meaning of the mark on allocation.established: what identity said about both parties when this
+        // confirmation was recorded. null: not known where only test accounts may act.
+        synthetic_test: testMarkOf(listing, [competition.organizerPartyId, row.participant_party_id]),
       },
     });
     recorded.push(row);
@@ -331,11 +336,11 @@ async function setMembers(db: Db, setId: string): Promise<string[]> {
  */
 async function applyVerified(
   db: PoolClient, competition: Competition, side: Side, confirmationId: string, partyId: string,
-  verified: Verified, requestId: string | null, clock: Clock, held: Hold | null,
+  verified: Verified, requestId: string | null, clock: Clock, held: Hold | null, listing: TestListing | null | undefined = held?.listing,
 ): Promise<Row[]> {
   const rows = await loadRows(db, competition.opportunityId);
   const members = side === "participant" ? [confirmationId] : await setMembers(db, confirmationId);
-  const recorded = await recordVerified(db, competition, rows.filter((r) => members.includes(r.allocation_id)), side, confirmationId, partyId, verified, requestId, clock);
+  const recorded = await recordVerified(db, competition, rows.filter((r) => members.includes(r.allocation_id)), side, confirmationId, partyId, verified, requestId, clock, listing);
   let established = false;
   for (const row of recorded) {
     if (row.confirmed_at && row.organizer_confirmed_at && (await establishOrWait(db, competition, row, held, clock))) established = true;
@@ -392,11 +397,12 @@ async function recordParticipant(actor: Actor, opportunityId: string, allocation
   const confirmer = { account_id: verified.accountId ?? actor.accountId, party_id: actor.partyId };
   const organizerPartyId = (await loadCompetition(pool, opportunityId))?.organizerPartyId;
   const held = before.organizer_confirmed_at && organizerPartyId ? await standingNow([organizerPartyId, actor.partyId]) : null;
+  const listing = held ? held.listing : await listingFor([organizerPartyId, actor.partyId]);
   return withTransaction(async (db) => {
     if (!(await lockCompetition(db, opportunityId))) throw notFound("Allocation not found");
     const competition = (await loadCompetition(db, opportunityId))!;
     const clock = await clockFn(db);
-    const recorded = await applyVerified(db, competition, "participant", allocationId, actor.partyId, { ...verified, accountId: confirmer.account_id }, requestId, clock, held);
+    const recorded = await applyVerified(db, competition, "participant", allocationId, actor.partyId, { ...verified, accountId: confirmer.account_id }, requestId, clock, held, listing);
     const row = await ownRow(db, actor.partyId, opportunityId, allocationId);
     if (recorded.length === 0 && !row.confirmed_at) {
       throw row.status === "provisional" && !row.confirmation_suspended_at
@@ -569,6 +575,7 @@ export async function runReservationExpiry(job: Job, workerId: string, clockFn: 
   if (competitionBefore && mine(before) && (!open || before.confirmation_window_held_at)) {
     // Set when the limit of an extended review case arrived during the hold: no window is left to give.
     let windowOver = false as boolean;
+    const listing = await listingFor([competitionBefore.organizerPartyId, before.participant_party_id]);
     await withTransaction(async (db) => {
       if (!(await lockCompetition(db, opportunityId))) return finishJob(db, job, workerId);
       const competition = (await loadCompetition(db, opportunityId))!;
@@ -614,6 +621,7 @@ export async function runReservationExpiry(job: Job, workerId: string, clockFn: 
             // Not a verified disruption (section 7): the window did not run while the feature was closed.
             disruption_id: null, reason: "confirmation_not_available",
             participant_party_id: row.participant_party_id, organizer_party_id: competition.organizerPartyId,
+            synthetic_test: testMarkOf(listing, [competition.organizerPartyId, row.participant_party_id]),
           },
         });
         await bumpLock(db, opportunityId);

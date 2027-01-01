@@ -7,6 +7,7 @@ import { cancelPendingJobs, deferJob, finishJob, scheduleJob, type Job } from ".
 import { enqueueEvent } from "../infra/outbox";
 import { requireTestParties } from "../infra/party-test-standing-port";
 import { resultConfirmationPort } from "../infra/result-confirmation-port";
+import { syntheticOnly } from "../infra/synthetic-only";
 import { RESERVATION_JOB } from "./closure";
 import { bumpLock, dbClock, lockCompetition, type Clock, type ClockFn } from "./store";
 
@@ -242,6 +243,9 @@ export async function extendReviewCase(operator: ReviewOperator, allocationId: s
         // Not a verified disruption: the one extension of a review (D-323). The reviewer's reason stays in the record of the case.
         disruption_id: null, reason: "review_extension",
         participant_party_id: row.participant_party_id, organizer_party_id: row.organizer_party_id,
+        // D-362: where only test accounts may act this command went on only because identity reported both
+        // parties as listed test accounts just before (`requireTestCase`); elsewhere nobody is asked.
+        synthetic_test: syntheticOnly(),
       },
     });
     await bumpLock(db, opportunityId);
