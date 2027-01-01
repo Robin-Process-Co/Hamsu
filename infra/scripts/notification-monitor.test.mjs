@@ -1,7 +1,7 @@
 /** Synthetic broker and service answers: this proves the evaluation, not an outage drill. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { correlate, exitCode, probe, signedRequest, transitions } from "./notification-monitor.mjs";
+import { correlate, exitCode, probe, signedRequest, transitions, unjudged } from "./notification-monitor.mjs";
 
 const main = (messages = 0, consumers = 1) => ({ name: "notification.config-sync", messages, consumers });
 const dead = (messages = 0) => ({ name: "notification.config-sync.dlq", messages });
@@ -41,12 +41,12 @@ test("every dead-letter queue with a message is reported by name, and nothing el
   assert.equal(result.counts["competition.party-restrictions.dlq"], 2);
 });
 
-test("a queue that must have a consumer is named when it has none; one that does not exist is absent", async () => {
+test("a queue that must have a consumer is named when it has none or does not exist", async () => {
   const result = await run(
     { ...healthy, queues: [...healthy.queues, { name: "contract.allocations", messages: 7, consumers: 0 }] },
     ["contract.allocations", "identity-service.inbox"],
   );
-  assert.deepEqual(result.failures, ["consumer_absent:contract.allocations"]);
+  assert.deepEqual(result.failures, ["consumer_absent:contract.allocations", "queue_absent:identity-service.inbox"]);
   assert.deepEqual(
     [result.counts["identity-service.inbox"], result.counts["identity-service.inbox.dlq"], result.counts["contract.allocations"]],
     ["absent", "absent", 7],
@@ -57,7 +57,25 @@ test("fine, wrong and unreadable have exit codes of their own", async () => {
   assert.equal(exitCode((await run(healthy)).failures), 0);
   assert.equal(exitCode((await run({ ...healthy, queues: [main(), dead(1)] })).failures), 1);
   assert.equal(exitCode((await run({ status: healthy.status })).failures), 2);
-  assert.equal(exitCode((await run({ ...healthy, queues: [{ name: "x.dlq" }] })).failures), 2);
+  assert.equal(exitCode((await run({ ...healthy, queues: [...healthy.queues, { name: "x.dlq" }] })).failures), 2);
+});
+
+test("no queues, a missing count or a page is never fine", async () => {
+  for (const queues of [
+    [], [{ name: "notification.config-sync", consumers: 1 }, dead()], [{ name: "notification.config-sync", messages: 0 }, dead()],
+    { items: healthy.queues, page: 1 },
+  ]) {
+    assert.deepEqual((await run({ ...healthy, queues })).failures, ["broker_unreachable"]);
+  }
+  assert.deepEqual((await run({ ...healthy, queues: [{ name: "other", messages: 0 }] })).failures,
+    ["queue_absent:notification.config-sync", "queue_absent:notification.config-sync.dlq"]);
+});
+
+test("what could not be read is not reported as recovered", () => {
+  const open = ["dead_letters:a.dlq", "consumer_disconnected", "broker_unreachable"];
+  assert.deepEqual(unjudged(open, ["broker_unreachable"]), ["dead_letters:a.dlq"]);
+  assert.deepEqual(unjudged(open, ["service_unreachable"]), ["consumer_disconnected"]);
+  assert.deepEqual(unjudged(open, []), []);
 });
 
 test("stalled worker, lost consumer, backlog and dead letters", async () => {

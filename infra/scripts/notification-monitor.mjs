@@ -3,10 +3,12 @@
  * and delivery worker, and the queues; and every dead-letter queue of the broker, whoever owns it
  * (D-208: any message is an alert). One run per call; it prints states, queue names and counts only.
  *
- * Arguments: the names of the queues that must have a consumer. A queue that does not exist is
- * reported as "absent" in the counts: not an error and not 0.
- * Exit code: 0 fine; 1 something is wrong (a message in a dead-letter queue, a lost consumer,
- * a backlog); 2 the broker or the service could not be read, or the probe itself failed.
+ * Arguments: the names of the queues that must exist and have a consumer. A queue that does not
+ * exist reads "absent" in the counts, never 0; it is a failure when it must exist (a named one,
+ * or this path's own two), and not when it is only some consumer's dead-letter queue.
+ * Exit code: 0 fine; 1 something is wrong (a message in a dead-letter queue, a lost queue or
+ * consumer, a backlog); 2 the broker or the service could not be read, or the probe itself
+ * failed; 3 the report could not be delivered.
  * Not deployed and not scheduled: where it runs, its channel and recipients are open.
  *
  * A probe on the same host cannot report that host's outage, and nothing here can report that
@@ -42,25 +44,36 @@ export async function probe({ serviceUrl, brokerUrl, brokerAuth, consumers = [],
 
   try {
     const listed = await read(`${brokerUrl}/api/queues/%2F?columns=name,messages,consumers`, { authorization: brokerAuth });
+    // A broker that lists no queue at all, or an answer in another shape (a page), says nothing.
+    if (!Array.isArray(listed) || !listed.length) throw new Error("no queues");
     const queues = new Map(listed.map((q) => [q.name, q]));
-    // A dead-letter queue whose count is not given is unreadable, not empty.
-    if (listed.some((q) => q.name.endsWith(".dlq") && typeof q.messages !== "number")) failures.push("broker_unreachable");
-    const count = (name) => (queues.has(name) ? queues.get(name).messages ?? 0 : "absent");
+    const needed = [QUEUE, ...consumers];
+    // A count that is not given is unreadable, never 0.
+    const unreadable = (name) => {
+      const q = queues.get(name);
+      return q !== undefined && (typeof q.messages !== "number" || (needed.includes(name) && typeof q.consumers !== "number"));
+    };
+    if ([...queues.keys()].some((name) => (name.endsWith(".dlq") || needed.includes(name)) && unreadable(name))) {
+      throw new Error("no counts");
+    }
+    const count = (name) => queues.get(name)?.messages ?? "absent";
     counts.queueDepth = count(QUEUE);
     counts.deadLettered = count(`${QUEUE}.dlq`);
-    if (queues.has(QUEUE) && !queues.get(QUEUE).consumers) failures.push("consumer_absent");
+    for (const name of [QUEUE, `${QUEUE}.dlq`]) if (!queues.has(name)) failures.push(`queue_absent:${name}`);
+    if (queues.get(QUEUE)?.consumers === 0) failures.push("consumer_absent");
     if (counts.queueDepth > limits.queueDepth) failures.push("queue_backlog");
     if (counts.deadLettered > 0) failures.push("dead_letters");
     // One failure per queue, so that each is reported and recovers on its own.
     for (const name of [...queues.keys()].sort()) {
-      if (!name.endsWith(".dlq") || name === `${QUEUE}.dlq` || !(queues.get(name).messages > 0)) continue;
+      if (!name.endsWith(".dlq") || name === `${QUEUE}.dlq` || queues.get(name).messages === 0) continue;
       counts[name] = queues.get(name).messages;
       failures.push(`dead_letters:${name}`);
     }
     for (const name of consumers) {
       counts[name] = count(name);
       counts[`${name}.dlq`] = count(`${name}.dlq`);
-      if (queues.has(name) && !queues.get(name).consumers) failures.push(`consumer_absent:${name}`);
+      if (!queues.has(name)) failures.push(`queue_absent:${name}`);
+      else if (queues.get(name).consumers === 0) failures.push(`consumer_absent:${name}`);
     }
   } catch {
     failures.push("broker_unreachable");
@@ -84,6 +97,13 @@ export async function probe({ serviceUrl, brokerUrl, brokerAuth, consumers = [],
 /** "Could not read" is never mistaken for "fine", nor for a finding. */
 export const exitCode = (failures) =>
   (failures.some((f) => f === "broker_unreachable" || f === "service_unreachable") ? 2 : failures.length ? 1 : 0);
+
+const FROM_SERVICE = ["consumer_disconnected", "market_consumer_disconnected", "delivery_worker_stalled", "delivery_backlog"];
+
+/** Earlier failures that this run could not judge: they stay open and are not reported as recovered. */
+export const unjudged = (previous, current) => previous.filter((f) => !current.includes(f)
+  && !["broker_unreachable", "service_unreachable"].includes(f)
+  && current.includes(FROM_SERVICE.includes(f) ? "service_unreachable" : "broker_unreachable"));
 
 /** What changed since the previous run. */
 export const transitions = (previous, current) => ({
@@ -130,6 +150,7 @@ async function main() {
       // The first run has no state.
     }
   }
+  result.failures.push(...unjudged(Object.keys(open), result.failures));
   const incidents = correlate(open, result.failures);
   if (env.MONITOR_STATE_FILE) writeFileSync(env.MONITOR_STATE_FILE, JSON.stringify(incidents));
   const report = {
@@ -138,6 +159,7 @@ async function main() {
   };
   const body = JSON.stringify(report);
   console.log(body);
+  process.exitCode = exitCode(result.failures);
   if (env.MONITOR_REPORT_URL) {
     let key = "";
     try {
@@ -147,12 +169,11 @@ async function main() {
     }
     const request = signedRequest(env.MONITOR_REPORT_URL, key, body, env.MONITOR_REPORT_KEY_ID);
     if (!request) console.error("report not sent: https and a signing key are required");
-    else {
-      await fetch(env.MONITOR_REPORT_URL, { ...request, signal: AbortSignal.timeout(TIMEOUT_MS) })
-        .catch(() => console.error("report not delivered"));
-    }
+    const delivered = request && await fetch(env.MONITOR_REPORT_URL, { ...request, signal: AbortSignal.timeout(TIMEOUT_MS) })
+      .then((res) => res.ok, () => false);
+    if (request && !delivered) console.error("report not delivered");
+    if (!delivered) process.exitCode = 3;
   }
-  process.exitCode = exitCode(result.failures);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
