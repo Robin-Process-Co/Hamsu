@@ -208,7 +208,7 @@ export class KycController {
   @apply(...MUTATION_HEADERS)
   @ApiOperation({
     summary: "Iranian KYC step 2: send an SMS code to the matched mobile",
-    description: "Hamsu generates, hashes and verifies the code. Delivery acceptance is not possession. notification-service sends it. SMS_NOT_SENT: nothing was sent. On Test/Stage 409 IDENTITY_TEST_CLOSED without an open window of the account, IDENTITY_TEST_CODES_USED after two codes in it.",
+    description: "Hamsu generates, hashes and verifies the code. Delivery acceptance is not possession. notification-service sends it. SMS_NOT_SENT: nothing was sent. On Test/Stage 409 IDENTITY_TEST_CLOSED without an open window of the account, IDENTITY_TEST_CODES_USED after two codes in 30 days.",
   })
   @ApiOkResponse({ description: "{ sendOutcome: accepted | unknown, challengeId, expiresAt, resendAvailableAt } or { alreadyVerified: true }" })
   @ApiBadRequestResponse({ type: IdentityErrorBodyDto })

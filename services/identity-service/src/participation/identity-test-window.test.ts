@@ -155,12 +155,26 @@ async function run() {
   assert.equal(await mayCode(fresh), "ok");
   await stored(fresh);
   assert.equal(await mayCode(fresh), "IDENTITY_TEST_CODES_USED");
-  process.env.SYNTHETIC_PARTICIPATION_ENABLED = "true";
-  assert.equal(await ask(fresh), "PROVIDER_CLOSED_FOR_TEST");
-  delete process.env.SYNTHETIC_PARTICIPATION_ENABLED;
-  assert.equal(await ask(fresh), "ok");
+  // With no code left the check could not be finished, so none is opened, although nothing was asked; one code left is enough.
+  const codesUsed = await account();
+  await stored(codesUsed);
+  await stored(codesUsed, "sms_access", "31 days");
   await endIdentityTest("sa", again.id, "Synthetic");
-  assert.deepEqual([await askedIn(unused.id), await askedIn(again.id), await code(open(fresh))], [0, 1, "IDENTITY_TEST_ASKED"]);
+  const oneLeft = await open(codesUsed);
+  await endIdentityTest("sa", oneLeft.id, "Synthetic");
+  await stored(codesUsed);
+  assert.deepEqual([await code(open(codesUsed)), await attempts(codesUsed)], ["IDENTITY_TEST_ASKED", 0]);
+  assert.equal(await code(open(fresh)), "IDENTITY_TEST_ASKED");
+  const asking = await account();
+  const spare = await open(asking);
+  await endIdentityTest("sa", spare.id, "Synthetic");
+  const last = await open(asking);
+  process.env.SYNTHETIC_PARTICIPATION_ENABLED = "true";
+  assert.equal(await ask(asking), "PROVIDER_CLOSED_FOR_TEST");
+  delete process.env.SYNTHETIC_PARTICIPATION_ENABLED;
+  assert.equal(await ask(asking), "ok");
+  await endIdentityTest("sa", last.id, "Synthetic");
+  assert.deepEqual([await askedIn(spare.id), await askedIn(last.id), await code(open(asking))], [0, 1, "IDENTITY_TEST_ASKED"]);
   // Two windows of one account: a question is named in the last one opened before it, and a step asked in the first is used up in the second.
   const twice = await account();
   for (const [opened, ends] of [["3 hours", "2 hours"], ["1 hour", "-1 hour"]]) {

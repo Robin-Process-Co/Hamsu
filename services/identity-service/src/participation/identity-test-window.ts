@@ -127,11 +127,13 @@ export async function openIdentityTest(operatorId: string, input: { userAccountI
     }
     const running = await client.query(`SELECT 1 FROM identity_test_window WHERE ended_at IS NULL AND ends_at > clock_timestamp()`);
     if (running.rowCount) throw new ConflictException({ code: "IDENTITY_TEST_RUNNING", message: "Another identity check is open. End it first." });
-    const { rows: [earlier] } = await client.query<{ count: number; asked: boolean }>(
+    const { rows: [earlier] } = await client.query<{ count: number; asked: boolean; codes: number }>(
       `SELECT (SELECT count(*) FROM identity_test_window WHERE user_account_id = $1 AND opened_at > clock_timestamp() - ${PERIOD})::int AS count,
-         EXISTS (SELECT 1 FROM provider_call_attempt WHERE user_account_id = $1 AND asked_at > clock_timestamp() - ${PERIOD}) AS asked`, [input.userAccountId]);
-    if (earlier.asked) {
-      throw new ConflictException({ code: "IDENTITY_TEST_ASKED", message: "The provider was already asked about this account in the last 30 days. None was opened." });
+         EXISTS (SELECT 1 FROM provider_call_attempt WHERE user_account_id = $1 AND asked_at > clock_timestamp() - ${PERIOD}) AS asked,
+         (SELECT count(*) FROM auth_challenge WHERE user_account_id = $1 AND purpose = 'sms_access' AND created_at > clock_timestamp() - ${PERIOD})::int AS codes`, [input.userAccountId]);
+    // Without a code left the match would be asked, and may be charged, for a check that cannot be finished.
+    if (earlier.asked || earlier.codes >= MAX_TEST_CODES) {
+      throw new ConflictException({ code: "IDENTITY_TEST_ASKED", message: "The provider was already asked about this account in the last 30 days, or all its SMS codes of that time were used. None was opened." });
     }
     if (earlier.count >= MAX_TESTS_PER_ACCOUNT) {
       throw new ConflictException({ code: "IDENTITY_TEST_LIMIT", message: `This account already had ${MAX_TESTS_PER_ACCOUNT} identity checks in 30 days. None was opened.` });
