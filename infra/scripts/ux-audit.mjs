@@ -3437,8 +3437,10 @@ const confirmation = (lang, side, stop) => async (page) => {
   });
   const panel = page.locator("#allocation");
   const mark = panel.getByText(lang === "fa" ? "نتیجهٔ آزمایشی" : "Test result", { exact: true });
-  await mark.first().waitFor();
-  check((await mark.count()) === (organizer ? 2 + (open.length ? 1 : 0) : 1), "every result of a test account marked as a test");
+  // The mark of the common answer comes with a request of its own, later than those of the single results.
+  const marks = organizer ? 2 + (open.length ? 1 : 0) : 1;
+  await mark.nth(marks - 1).waitFor();
+  check((await mark.count()) === marks, "every result of a test account marked as a test");
   if (stop === "suspended") {
     await panel.getByText(words.suspended, { exact: false }).first().waitFor();
     return check((await panel.getByRole("button").count()) === 0, "nothing to confirm or decline in a suspended result");
