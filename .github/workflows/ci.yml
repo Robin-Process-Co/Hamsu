@@ -624,6 +624,8 @@ jobs:
         run: bash infra/scripts/compose-files.test.sh
       - name: Read-only server report with real PostgreSQL
         run: bash infra/scripts/server-report.test.sh
+      - name: Read-only look at the stage host
+        run: bash infra/scripts/stage-look.test.sh
       - name: Search of the logs for stored values, with real PostgreSQL and container logs
         run: bash infra/scripts/log-value-count.test.sh
       - name: Storage credentials with the pinned object storage
