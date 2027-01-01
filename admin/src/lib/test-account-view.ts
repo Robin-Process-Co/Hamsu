@@ -40,9 +40,9 @@ export function parseTestAccounts(body: unknown): TestAccountList | null {
 
 /** Never the mark of a real verification: a test verification says nothing about a person. */
 export function entryState(entry: TestAccount): { text: string; tone: StatusTone } {
-  if (entry.endedAt !== null) return { text: "پایان داده شد", tone: "unsure" };
-  if (!entry.current) return { text: "مهلت تمام شد", tone: "unsure" };
-  return entry.testVerifiedAt !== null ? { text: "تأیید آزمایشی شد", tone: "wait" } : { text: "منتظر تأیید آزمایشی", tone: "wait" };
+  if (entry.endedAt !== null) return { text: "پایان داده شد", tone: "plain" };
+  if (!entry.current) return { text: "مهلت تمام شد", tone: "plain" };
+  return entry.testVerifiedAt !== null ? { text: "تأیید آزمایشی شد", tone: "plain" } : { text: "منتظر تأیید آزمایشی", tone: "wait" };
 }
 export const shortId = (id: string): string => id.slice(0, 8);
 

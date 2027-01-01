@@ -24,6 +24,7 @@ for (const broken of [null, {}, list(null), list([null]), list([], { open: "true
 }
 const states = [entry, verified, { ...verified, current: false }, ended].map(view.entryState);
 assert.equal(new Set(states.map((state) => state.text)).size, 4);
+assert.deepEqual([entry, verified, ended].map((item) => view.entryState(item).tone), ["wait", "plain", "plain"], "only an entry without a verification waits");
 assert.equal(states.some((state) => state.tone === "good"), false, "a test verification never looks like a real one");
 assert.deepEqual(view.dayChoices(30), [1, 7, 14, 30]);
 assert.deepEqual(view.dayChoices(10), [1, 7]);
