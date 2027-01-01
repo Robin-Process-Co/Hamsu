@@ -135,7 +135,7 @@ test("the code that confirms a result needs both of its switches and an approved
     assert.deepEqual([messages.length, await stored(key)], [sentBefore, undefined], "nothing was sent or recorded");
 
     await query(`UPDATE notification_template SET status = 'active', body = 'synthetic result {{code}}', published_by = gen_random_uuid(), published_at = now()
-                  WHERE template_key = 'confirmation.code' AND channel = 'sms' AND locale = 'fa-IR'`);
+                  WHERE template_key = 'confirmation.code' AND channel = 'sms' AND locale = 'fa-IR' AND status = 'draft'`);
     assert.equal(await confirm(key), "accepted", "the same key can be used once the text is approved");
     assert.equal(await confirm(key), "accepted");
     assert.equal(messages.length, sentBefore + 1, "sent once");
