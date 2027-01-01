@@ -73,6 +73,7 @@ for entry in identity-service:SYNTHETIC_PARTICIPATION_ENABLED=true identity-serv
   identity-service:IDENTITY_TEST_WINDOW_ENABLED=true \
   opportunity-service:STAGE_OPPORTUNITY_REVIEW_ENABLED=true admin-panel:STAGE_OPPORTUNITY_REVIEW_ENABLED=true opportunity-service:DEAD_LETTER_REPLAY_ENABLED=true \
   competition-service:DEAD_LETTER_REPLAY_ENABLED=true \
+  competition-service:PARTY_RESTRICTION_SYNC_ENABLED=true \
   identity-service:RESULT_CONFIRMATION_SMS_ENABLED=true notification-service:NOTIFICATION_RESULT_CONFIRMATION_SMS_ENABLED=true; do
   switch=${entry%=*} word=${entry#*=} name=${entry#*:}; name=${name%=*}
   pass "$switch opened on stage" setting stage "$switch" "$word"
@@ -87,6 +88,20 @@ for name in identity-service opportunity-service competition-service contract-se
   refused "$name that does not know it is on stage" "$name: HAMSU_APP_ENV is not stage" setting stage "$name:HAMSU_APP_ENV"
   refused "$name that takes stage for development" "$name: HAMSU_APP_ENV is not stage" setting stage "$name:HAMSU_APP_ENV" development
   refused "$name that does not know it is in production" "$name: HAMSU_APP_ENV is not production" setting prod "$name:HAMSU_APP_ENV"
+done
+# The clients of the financial calls: exactly the named ones on stage, none in production.
+for entry in competition-service:COMPETITION_INVOICE_READ_AUDIENCE=hamsu-competition-invoice-read competition-service:COMPETITION_INVOICE_READ_CLIENTS=svc-contract-service \
+  {competition-service,admin-panel}:COMPETITION_FINANCE_COMMAND_CLIENT_ID=hamsu-admin-competition-finance-command \
+  {competition-service,admin-panel}:COMPETITION_FINANCE_COMMAND_AUDIENCE=hamsu-competition-finance-command \
+  {contract-service,admin-panel}:CONTRACT_FINANCE_READ_CLIENT_ID=hamsu-admin-contract-finance-read \
+  {contract-service,admin-panel}:CONTRACT_FINANCE_READ_AUDIENCE=hamsu-contract-finance-read \
+  {contract-service,admin-panel}:CONTRACT_COMMAND_CLIENT_ID=hamsu-admin-contract-command \
+  {contract-service,admin-panel}:CONTRACT_COMMAND_AUDIENCE=hamsu-contract-command; do
+  key=${entry%=*}
+  pass "$key as named on stage" setting stage "$key" "${entry#*=}"
+  refused "$key of another name on stage" "${key#*:} does not hold what stage requires" setting stage "$key" hamsu-marketplace-command
+  refused "$key missing on stage" "${key#*:} does not hold what stage requires" setting stage "$key"
+  refused "$key in production" "${key#*:} does not hold what prod requires" setting prod "$key" "${entry#*=}"
 done
 # The event consumers (TD-004): off, or the one approved value, and that on stage only.
 for name in opportunity-service competition-service; do
@@ -109,13 +124,14 @@ refused "an identity check beside open test accounts" "IDENTITY_TEST_WINDOW_ENAB
 # Literals: a host variable changes none of them, and the development file holds them all off.
 for target in dev stage prod; do
   render "$target" >"$DIR/plain.json"
-  SYNTHETIC_PARTICIPATION_ENABLED=host IDENTITY_TEST_WINDOW_ENABLED=host FEE_DEBT_SYNC_ENABLED=host STAGE_OPPORTUNITY_REVIEW_ENABLED=host DEAD_LETTER_REPLAY_ENABLED=host EVENT_DEDUP_TTL_SECONDS=604800 render "$target" >"$DIR/host.json"
+  SYNTHETIC_PARTICIPATION_ENABLED=host IDENTITY_TEST_WINDOW_ENABLED=host FEE_DEBT_SYNC_ENABLED=host STAGE_OPPORTUNITY_REVIEW_ENABLED=host DEAD_LETTER_REPLAY_ENABLED=host PARTY_RESTRICTION_SYNC_ENABLED=host EVENT_DEDUP_TTL_SECONDS=604800 render "$target" >"$DIR/host.json"
   pass "the host changes no switch on $target" python3 -c '
 import json, sys
 plain, host = ([json.load(open(path))["services"][name]["environment"][key] for name, key in
                 (("identity-service", "SYNTHETIC_PARTICIPATION_ENABLED"), ("identity-service", "IDENTITY_TEST_WINDOW_ENABLED"), ("identity-service", "FEE_DEBT_SYNC_ENABLED"),
                  ("opportunity-service", "STAGE_OPPORTUNITY_REVIEW_ENABLED"), ("admin-panel", "STAGE_OPPORTUNITY_REVIEW_ENABLED"),
                  ("opportunity-service", "DEAD_LETTER_REPLAY_ENABLED"), ("competition-service", "DEAD_LETTER_REPLAY_ENABLED"),
+                 ("competition-service", "PARTY_RESTRICTION_SYNC_ENABLED"),
                  ("opportunity-service", "EVENT_DEDUP_TTL_SECONDS"), ("competition-service", "EVENT_DEDUP_TTL_SECONDS"))] for path in sys.argv[1:3])
 assert plain == host
 assert sys.argv[3] != "dev" or set(plain) == {"false", ""}' "$DIR/plain.json" "$DIR/host.json" "$target"
@@ -175,8 +191,10 @@ assert notification["NOTIFICATION_ACCESS_CODE_CLIENTS"] == identity["SERVICE_CLI
 assert notification["NOTIFICATION_ACCESS_CODE_AUDIENCE"] == "hamsu-notification-sms", "NOTIFICATION_ACCESS_CODE_AUDIENCE"
 assert identity["NOTIFICATION_INTERNAL_URL"] == "http://notification-service:" + notification["PORT"], "NOTIFICATION_INTERNAL_URL"
 debts = services["competition-service"]["environment"]
-for name in ("RESULT_CONFIRMATION_ENABLED", "PARTY_RESTRICTION_SYNC_ENABLED"):
-    assert debts[name] == "false", name
+assert debts["RESULT_CONFIRMATION_ENABLED"] == "false", "RESULT_CONFIRMATION_ENABLED"
+# The copy of the party restrictions runs on stage only, and before identity sends its first event (checked above).
+# The stage file alone opens and closes it.
+assert debts["PARTY_RESTRICTION_SYNC_ENABLED"] in ("false", sys.argv[2]), "PARTY_RESTRICTION_SYNC_ENABLED"
 contract = services["contract-service"]["environment"]
 for name in ("ALLOCATION_RECORD_CONSUMER_ENABLED", "COUNTERPARTY_READ_ENABLED"):
     assert contract[name] == "false", name

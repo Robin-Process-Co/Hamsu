@@ -259,6 +259,7 @@ services:
     environment:
       SERVICE_CLIENT_SECRET_FILE: /run/service-identity/client_secret
     volumes:
+      - hamsu-admin-signing-keys:/run/admin-signing-keys:ro
       - hamsu-contract-client:/run/service-identity:ro
 
   vault-agent-identity-client:
