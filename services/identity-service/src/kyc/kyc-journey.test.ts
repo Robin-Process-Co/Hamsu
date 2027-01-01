@@ -18,6 +18,7 @@ import { putFinnotechBundle, startFakeVault, type FakeVault } from "../finnotech
 import { OtpChallengeService } from "../otp/otp-challenge.service";
 import { closePool, resetIdentitySchemaForTests } from "../otp/otp-test-harness";
 import { everyAccountConsents } from "../legal/legal-text.test-helper";
+import { endIdentityTest, openIdentityTest } from "../participation/identity-test-window";
 import { noSmsForTestAccount } from "../sms/test-account-guard";
 import { SupportService } from "../support.service";
 import { VerificationStatusService } from "../verification-status.service";
@@ -317,6 +318,25 @@ async function run() {
   await rejectsCode(() => kyc.completeMobilePossession(other, sent.challengeId, smsCode), "VALIDATION");
   await kyc.completeMobilePossession(ir, sent.challengeId, smsCode);
   await assert.rejects(() => kyc.completeMobilePossession(ir, sent.challengeId, smsCode), "a code is single-use");
+
+  // On Stage an open window lets two codes out, also when two requests come at once, and no third.
+  const windowed = await seedUser("iranian_individual", "ir-window");
+  await seedMobile(windowed, "+989121234568");
+  await query(`UPDATE mobile_contact SET ownership_match_status = 'matched' WHERE user_account_id = $1`, [windowed]);
+  Object.assign(process.env, { HAMSU_APP_ENV: "stage", IDENTITY_TEST_WINDOW_ENABLED: "true", REGISTRATION_TEST_MAILBOXES: "somebody-else@example.test" });
+  const opened = await openIdentityTest("sa", { userAccountId: windowed, hours: 1, costApproval: "Synthetic", reason: "Synthetic" });
+  const sentBefore = smsSent.length;
+  for (const round of [1, 2]) {
+    const answers = await Promise.allSettled([kyc.startMobilePossession(windowed), kyc.startMobilePossession(windowed)]);
+    assert.deepEqual(answers.map((answer) => (answer.status === "fulfilled" ? "sent" : code(answer.reason))).sort(), ["RATE_LIMITED", "sent"]);
+    assert.equal(smsSent.length - sentBefore, round);
+    await query(`UPDATE auth_challenge SET created_at = created_at - INTERVAL '3 minutes' WHERE user_account_id = $1`, [windowed]);
+  }
+  await rejectsCode(() => kyc.startMobilePossession(windowed), "IDENTITY_TEST_CODES_USED");
+  await endIdentityTest("sa", opened.id, "Synthetic");
+  await rejectsCode(() => kyc.startMobilePossession(windowed), "IDENTITY_TEST_CLOSED");
+  assert.equal(smsSent.length - sentBefore, 2);
+  for (const name of ["HAMSU_APP_ENV", "IDENTITY_TEST_WINDOW_ENABLED", "REGISTRATION_TEST_MAILBOXES"]) delete process.env[name];
 
   // Visual KYC outage: temporary unavailability, case stays open (D-120).
   providerMode = "down";
