@@ -718,6 +718,8 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_MARKET_PREVIEW: "0" # read-only marketplace (D-195); the stage file opens it
       labels:
         org.opencontainers.image.revision: ${HAMSU_DEPLOYED_REVISION:-unknown}
     restart: unless-stopped

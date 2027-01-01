@@ -7,6 +7,7 @@ import { AllocationPanel } from "./AllocationPanel";
 import { CounterpartyTerms } from "./Counterparty";
 import { RankingTable } from "./CompetitionWorkspace";
 import { RejectionNotice, StateBadge } from "./MarketParts";
+import { MarketNotice } from "./MarketNotice";
 import { OpportunityCard } from "./MarketplaceList";
 import { OfferCard } from "./MyLists";
 import { initialValues } from "@/lib/market/draft";
@@ -42,6 +43,14 @@ test("ranking table shows aliases in rank order and marks only the viewer's row"
   assert.match(html, /title="۹۴٫۱۶۶۶۶۶۶۶۶۶۶۶"/);
   assert.match(html, /aria-pressed="false"/);
   assert.equal(html.includes("…"), false);
+});
+
+test("a build with the command pages says that it is a test environment and that nothing is accepted yet (D-299)", () => {
+  const html = renderToStaticMarkup(createElement(MarketNotice));
+  assert.match(html, /market:testEnvironment/);
+  assert.match(html, /market:testNotActive\.title/);
+  assert.match(html, /market:testNotActive\.body/);
+  assert.equal(html.includes("market:readOnly"), false);
 });
 
 test("ranking table has an explicit empty state", () => {

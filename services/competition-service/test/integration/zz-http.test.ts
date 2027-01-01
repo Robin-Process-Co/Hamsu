@@ -1013,6 +1013,45 @@ test("http confirmation review D-323: four separate keys of the marketplace comm
   }
 });
 
+test("http reports D-357: the report routes exist and refuse every request while their permission names are only proposed", async () => {
+  await start();
+  await resetDb();
+  const realm = financeRealm();
+  const NAMES = ["ADMIN_OIDC_ISSUER", "ADMIN_PANEL_CLIENT_ID", "ADMIN_SIGNING_KEYS_FILE", "MARKET_COMMAND_AUDIENCE", "MARKET_COMMAND_CLIENT_ID"];
+  const saved = NAMES.map((name) => [name, process.env[name]] as const);
+  const aud = "hamsu-marketplace-command";
+  const client = { aud, azp: "hamsu-admin-market-command", client_id: "hamsu-admin-market-command" };
+  const SUPER = { aud, realm_access: { roles: ["super_admin"] } };
+  const headers = (permission?: string): Record<string, string> => ({
+    authorization: `Bearer ${realm.service(client)}`, "x-admin-operator-token": realm.operator(SUPER), ...(permission ? { "x-admin-permission": permission } : {}),
+  });
+  const BASE = "/internal/marketplace/reports";
+  const Q = "from=2026-03-01&to=2026-03-31";
+  const KEYS = ["report_market:view", "report_market:export", "report_finance:view", "report_finance:export"];
+  const routes: Array<[string, string]> = [
+    [`${BASE}/allocations?${Q}`, KEYS[0]], [`${BASE}/allocations/records?${Q}`, KEYS[0]], [`${BASE}/allocations/records?${Q}&export=true`, KEYS[1]],
+    [`${BASE}/finance?${Q}`, KEYS[2]], [`${BASE}/finance/invoices?${Q}`, KEYS[2]], [`${BASE}/finance/invoices?${Q}&export=true`, KEYS[3]],
+    [`${BASE}/finance/debts?${Q}`, KEYS[2]], [`${BASE}/finance/debts?${Q}&export=true`, KEYS[3]],
+  ];
+  try {
+    Object.assign(process.env, realm.environment, { MARKET_COMMAND_AUDIENCE: aud, MARKET_COMMAND_CLIENT_ID: client.client_id });
+    // The names are proposed, not approved by a recorded decision: every route refuses every request,
+    // whatever permission is stated, the route's own proposed name and the Super Admin's token included.
+    for (const [path, key] of routes) {
+      for (const permission of [undefined, key, ...KEYS.filter((k) => k !== key), "competition:monitor", "invoice:view", "*", "super_admin"]) {
+        const refused = await call(path, { headers: headers(permission) });
+        assert.deepEqual([refused.status, refused.body.code], [403, "PERMISSION_KEY_NOT_APPROVED"], `${path} ${permission}`);
+      }
+    }
+    // Only reads: no route of the group takes a write.
+    assert.equal((await call(`${BASE}/allocations?${Q}`, { method: "POST", headers: headers(KEYS[0]), body: {} })).status, 404);
+  } finally {
+    for (const [name, value] of saved) {
+      if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    }
+  }
+});
+
 test("http stop: an open ranking stream ends with the stop, a later one ends at once, and the server closes", async () => {
   await start();
   const id = await openCompetition();

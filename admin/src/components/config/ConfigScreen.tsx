@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   CONFIG_TEXT, configDate, configErrorText, configNumber, dayProblem, displayValue, editorText, editorTiers, editorValue, editorWeek, unitLabel,
   type ConfigLang, type ConfigTextKey,
@@ -12,8 +12,10 @@ import { usePageTab, useUnsavedChangesGuard } from "../../lib/use-page-tab";
 import collection from "../marketplace/marketplace.module.css";
 import { Button } from "../ui/Button";
 import { SelectInput, TextArea, TextInput } from "../ui/Field";
-import { Fact, Facts, Openable, RecordSection } from "../ui/Record";
+import filters from "../ui/FilterBar.module.css";
+import { Fact, Facts, Openable } from "../ui/Record";
 import records from "../ui/Records.module.css";
+import { Beside, Flush, Folder, SheetBody, Strip, Term } from "../ui/Sheet";
 import { Status, type StatusTone } from "../ui/Status";
 import { StatusBanner } from "../ui/StatusBanner";
 import { TabPanel, Tabs } from "../ui/Tabs";
@@ -227,26 +229,40 @@ function Editor(props: { ctx: Ctx; target: EditorTarget; onEdited: () => void; o
         void save();
       }}
     >
-      <h2>
-        {draft ? ctx.t("editorEdit") : ctx.t("editorNew")}: {ctx.settingName(setting.key)}
+      <div className={styles.editorHead}>
+        <h2>{draft ? ctx.t("editorEdit") : ctx.t("editorNew")}: {ctx.settingName(setting.key)}</h2>
         <span className={styles.key}>{setting.key}</span>
-      </h2>
+      </div>
+      <SheetBody>
       {draft?.status === "approved" ? <StatusBanner tone="warning">{ctx.t("editVoids")}</StatusBanner> : null}
-      <div className={setting.type === "tariff_schedule" ? `${styles.editorGrid} ${styles.editorWide}` : setting.type === "weekly_hours" ? `${styles.editorGrid} ${styles.editorWide} ${styles.editorWeek}` : styles.editorGrid}>
-        <div className={collection.stack}>
+      <Beside aside={(
+        <dl className={styles.compare} aria-label={ctx.t("comparison")}>
+          <dt>{ctx.t("from")}</dt>
+          <dd>{current === undefined ? <span className={styles.unset}>{ctx.t("notSet")}</span> : ctx.show(setting.key, current)}</dd>
+          <dt>{ctx.t("to")}</dt>
+          <dd>{proposed === null ? <span className={styles.unset}>{ctx.t("none")}</span> : ctx.show(setting.key, proposed)}</dd>
+          {setting.requires?.length ? (
+            <>
+              <dt>{ctx.t("requires")}</dt>
+              <dd>{setting.requires.map((key) => ctx.settingName(key)).join(separator(ctx.lang))}</dd>
+            </>
+          ) : null}
+        </dl>
+      )}>
+        <div className={styles.fields}>
           {setting.type === "tariff_schedule" ? (
             <TierEditor ctx={ctx} text={text} error={error} onChange={setText} />
           ) : setting.type === "weekly_hours" ? (
             <WeekEditor ctx={ctx} text={text} error={error} onChange={setText} />
           ) : setting.type === "enum" ? (
-            <SelectInput label={fieldLabel} value={text} error={error} requirement="required" onChange={(event) => setText(event.target.value)}>
+            <div className={styles.short}><SelectInput label={fieldLabel} value={text} error={error} requirement="required" onChange={(event) => setText(event.target.value)}>
               <option value="" />
               {(setting.allowed ?? []).map((option) => (
                 <option key={option} value={option}>{ctx.label(`enum_${option}`, option)}</option>
               ))}
-            </SelectInput>
+            </SelectInput></div>
           ) : (
-            <TextInput
+            <div className={setting.type === "integer" || setting.type === "decimal" ? styles.short : undefined}><TextInput
               label={fieldLabel}
               value={text}
               error={error}
@@ -256,7 +272,7 @@ function Editor(props: { ctx: Ctx; target: EditorTarget; onEdited: () => void; o
               autoComplete="off"
               hint={setting.type === "string_list" ? ctx.t("listHint") : undefined}
               onChange={(event) => setText(event.target.value)}
-            />
+            /></div>
           )}
           {setting.documented ? (
             <p className={styles.note}>
@@ -268,30 +284,17 @@ function Editor(props: { ctx: Ctx; target: EditorTarget; onEdited: () => void; o
               </button>
             </p>
           ) : null}
-        </div>
-        <div className={collection.stack}>
           <TextArea label={ctx.t("note")} hint={ctx.t("noteHint")} requirement="optional" rows={3} maxLength={500} value={note} onChange={(event) => {
               setNote(event.target.value);
               props.onEdited();
             }} />
-          <dl className={styles.compare} aria-label={ctx.t("comparison")}>
-            <dt>{ctx.t("from")}</dt>
-            <dd>{current === undefined ? <span className={styles.unset}>{ctx.t("notSet")}</span> : ctx.show(setting.key, current)}</dd>
-            <dt>{ctx.t("to")}</dt>
-            <dd>{proposed === null ? <span className={styles.unset}>{ctx.t("none")}</span> : ctx.show(setting.key, proposed)}</dd>
-            {setting.requires?.length ? (
-              <>
-                <dt>{ctx.t("requires")}</dt>
-                <dd>{setting.requires.map((key) => ctx.settingName(key)).join(separator(ctx.lang))}</dd>
-              </>
-            ) : null}
-          </dl>
         </div>
-      </div>
-      <div className={collection.actions}>
+      </Beside>
+      <div className={styles.editorFoot}>
         <Button type="submit" disabled={busy}>{draft ? ctx.t("saveChanges") : ctx.t("saveDraft")}</Button>
         <Button variant="secondary" disabled={busy} onClick={props.onCancel}>{ctx.t("cancel")}</Button>
       </div>
+      </SheetBody>
     </form>
   );
 }
@@ -304,22 +307,27 @@ function SettingsTab(props: { ctx: Ctx; onEdit: (target: EditorTarget) => void; 
   const [group, setGroup] = usePageTab<Category>(groups, groups[0] ?? CATEGORIES[0], "group");
   const nameOf = (category: Category) => ctx.t(`category_${category}` as ConfigTextKey);
   return (
-    <div className={collection.sections}>
+    <>
       {groups.length > 1 ? (
-        <div className={styles.group}>
-          <SelectInput label={ctx.t("settingGroup")} value={group} onChange={(event) => setGroup(event.target.value as Category)}>
+        <div className={styles.bar}>
+          <fieldset className={filters.choices}>
+            <legend className="visually-hidden">{ctx.t("settingGroup")}</legend>
             {groups.map((category) => (
-              <option key={category} value={category}>{`${nameOf(category)} (${configNumber(ctx.lang, rowsOf(category).length)})`}</option>
+              <label key={category} className={filters.choice}>
+                <input type="radio" name="config-group" value={category} checked={category === group} onChange={() => setGroup(category)} />
+                <span>{`${nameOf(category)} (${configNumber(ctx.lang, rowsOf(category).length)})`}</span>
+              </label>
             ))}
-          </SelectInput>
+          </fieldset>
         </div>
       ) : null}
       {groups.filter((category) => category === group).map((category) => {
         const rows = rowsOf(category);
         const title = nameOf(category);
         return (
-          <RecordSection key={category} title={title}>
-            {category === "retention" ? <p className={styles.note}>{ctx.t("retentionNotice")}</p> : null}
+          <Flush key={category}>
+            <h2 className="visually-hidden">{title}</h2>
+            {category === "retention" ? <p className={styles.intro}>{ctx.t("retentionNotice")}</p> : null}
             <div className={records.wrap} role="region" aria-label={title} tabIndex={0}>
               <table className={`${records.table} ${styles.settings}`} role="table">
                 <thead role="rowgroup">
@@ -374,10 +382,10 @@ function SettingsTab(props: { ctx: Ctx; onEdit: (target: EditorTarget) => void; 
                 </tbody>
               </table>
             </div>
-          </RecordSection>
+          </Flush>
         );
       })}
-    </div>
+    </>
   );
 }
 
@@ -424,12 +432,12 @@ function DraftsTab(props: { ctx: Ctx; onReason: (typed: boolean) => void; onEdit
     }
   }
 
-  if (!drafts.length) return <p className={collection.muted}>{ctx.t("draftsEmpty")}</p>;
+  if (!drafts.length) return <SheetBody><p className={collection.muted}>{ctx.t("draftsEmpty")}</p></SheetBody>;
 
   return (
-    <div className={collection.stack}>
+    <>
       {confirming ? (
-        <section className={styles.editor} aria-labelledby="publish-title">
+        <section className={styles.question} aria-labelledby="publish-title">
           <h2 id="publish-title">{ctx.t("publishTitle")}</h2>
           <p>{ctx.t("publishExplain")}</p>
           <p>
@@ -450,13 +458,14 @@ function DraftsTab(props: { ctx: Ctx; onReason: (typed: boolean) => void; onEdit
         </section>
       ) : null}
       {ctx.can("config:publish") && publishable.length ? (
-        <div className={styles.publishBar}>
+        <div className={`${styles.bar} ${styles.publishBar}`}>
           <span className={collection.muted}>{ctx.t("select")}: {configNumber(ctx.lang, chosen.length)} / {configNumber(ctx.lang, publishable.length)}</span>
           <Button disabled={busy || !chosen.length || confirming} onClick={() => setConfirming(true)}>{ctx.t("publishSelected")}</Button>
         </div>
       ) : null}
+      <Flush>
       <div className={records.wrap} role="region" aria-label={ctx.t("tabDrafts")} tabIndex={0}>
-        <table className={records.table} role="table">
+        <table className={`${records.table} ${styles.drafts}`} role="table">
           <thead role="rowgroup">
             <tr role="row">
               <th role="columnheader" scope="col">{ctx.t("setting")}</th>
@@ -472,7 +481,8 @@ function DraftsTab(props: { ctx: Ctx; onReason: (typed: boolean) => void; onEdit
               const mine = draft.authorIds.includes(ctx.overview.me.id);
               const stale = draft.decision !== null && draft.decision.draftRevision !== draft.revision;
               return (
-                <tr role="row" className={records.row} key={draft.draftId}>
+                <Fragment key={draft.draftId}>
+                <tr role="row" className={records.row}>
                   <td role="cell">
                     <SettingCell ctx={ctx} settingKey={draft.settingKey} />
                   </td>
@@ -519,15 +529,20 @@ function DraftsTab(props: { ctx: Ctx; onReason: (typed: boolean) => void; onEdit
                           </>
                         )
                       ) : null}
-                      {ctx.can("config:manage") ? (
-                        <>
-                          {draft.status === "draft" ? <Button disabled={busy} onClick={() => void act(draft, "submit")}>{ctx.t("submit")}</Button> : null}
+                      {ctx.can("config:manage") && draft.status === "draft" ? <Button disabled={busy} onClick={() => void act(draft, "submit")}>{ctx.t("submit")}</Button> : null}
+                    </div>
+                    {/* What only changes the draft stands on a line of its own, apart from the decision about it. */}
+                    {ctx.can("config:manage") ? (
+                      <div className={styles.rowActions}>
                           {setting ? <Button variant="secondary" disabled={busy} onClick={() => props.onEdit({ setting, draft })}>{ctx.t("edit")}</Button> : null}
                           <Button variant="ghost" disabled={busy} onClick={() => void act(draft, "withdraw")}>{ctx.t("withdraw")}</Button>
-                        </>
-                      ) : null}
-                    </div>
-                    {rejecting === draft.draftId ? (
+                      </div>
+                    ) : null}
+                  </td>
+                </tr>
+                {rejecting === draft.draftId ? (
+                  <tr role="row" className={`${records.row} ${styles.reason}`}>
+                    <td role="cell" colSpan={5}>
                       <form
                         className={collection.stack}
                         onSubmit={(event) => {
@@ -542,15 +557,17 @@ function DraftsTab(props: { ctx: Ctx; onReason: (typed: boolean) => void; onEdit
                           <Button variant="secondary" disabled={busy} onClick={() => setRejecting(null)}>{ctx.t("cancel")}</Button>
                         </div>
                       </form>
-                    ) : null}
-                  </td>
-                </tr>
+                    </td>
+                  </tr>
+                ) : null}
+                </Fragment>
               );
             })}
           </tbody>
         </table>
       </div>
-    </div>
+      </Flush>
+    </>
   );
 }
 
@@ -683,11 +700,11 @@ function VersionsTab(props: { ctx: Ctx; onRestore: (target: EditorTarget) => voi
   const { ctx } = props;
   const { data, loading, error, reload } = useConfigLoad<{ items: ConfigVersionHead[]; actors: Record<string, string> }>("/versions");
   const [open, setOpen] = useState<number | null>(null);
-  if (loading) return <p className={collection.muted}>{ctx.t("loading")}</p>;
-  if (error || !data) return <LoadError ctx={ctx} code={error?.code ?? null} onRetry={reload} />;
-  if (!data.items.length) return <p className={collection.muted}>{ctx.t("versionsEmpty")}</p>;
+  if (loading) return <SheetBody><p className={collection.muted}>{ctx.t("loading")}</p></SheetBody>;
+  if (error || !data) return <SheetBody><LoadError ctx={ctx} code={error?.code ?? null} onRetry={reload} /></SheetBody>;
+  if (!data.items.length) return <SheetBody><p className={collection.muted}>{ctx.t("versionsEmpty")}</p></SheetBody>;
   return (
-    <div className={collection.stack}>
+    <SheetBody>
       <p className={collection.muted}>{ctx.t("immutable")} {ctx.t("restoreHint")}</p>
       <div>
         {data.items.map((head) => (
@@ -703,19 +720,20 @@ function VersionsTab(props: { ctx: Ctx; onRestore: (target: EditorTarget) => voi
           </Openable>
         ))}
       </div>
-    </div>
+    </SheetBody>
   );
 }
 
 function AuditTab(props: { ctx: Ctx }) {
   const { ctx } = props;
   const { data, loading, error, reload } = useConfigLoad<{ entries: ConfigAuditEntry[]; actors: Record<string, string> }>("/audit");
-  if (loading) return <p className={collection.muted}>{ctx.t("loading")}</p>;
-  if (error || !data) return <LoadError ctx={ctx} code={error?.code ?? null} onRetry={reload} />;
-  if (!data.entries.length) return <p className={collection.muted}>{ctx.t("auditEmpty")}</p>;
+  if (loading) return <SheetBody><p className={collection.muted}>{ctx.t("loading")}</p></SheetBody>;
+  if (error || !data) return <SheetBody><LoadError ctx={ctx} code={error?.code ?? null} onRetry={reload} /></SheetBody>;
+  if (!data.entries.length) return <SheetBody><p className={collection.muted}>{ctx.t("auditEmpty")}</p></SheetBody>;
   const resultText = (status: string) => (status === "success" ? ctx.t("resultSuccess") : status === "denied" ? ctx.t("resultDenied") : ctx.t("resultFailure"));
   const tone = (status: string): StatusTone => (status === "success" ? "good" : status === "denied" ? "bad" : "unsure");
   return (
+    <Flush>
       <div className={records.wrap} role="region" aria-label={ctx.t("tabAudit")} tabIndex={0}>
         <table className={records.table} role="table">
           <thead role="rowgroup">
@@ -762,6 +780,7 @@ function AuditTab(props: { ctx: Ctx }) {
           </tbody>
         </table>
       </div>
+    </Flush>
   );
 }
 
@@ -769,8 +788,8 @@ function SyncTab(props: { ctx: Ctx }) {
   const { ctx } = props;
   const currentNo = ctx.overview.current.versionNo;
   return (
-    <div className={collection.stack}>
-      <p className={collection.muted}>{ctx.t("syncExplain")}</p>
+    <Flush>
+      <p className={styles.intro}>{ctx.t("syncExplain")}</p>
       <div className={records.wrap} role="region" aria-label={ctx.t("tabSync")} tabIndex={0}>
         <table className={records.table} role="table">
           <thead role="rowgroup">
@@ -808,7 +827,7 @@ function SyncTab(props: { ctx: Ctx }) {
           </tbody>
         </table>
       </div>
-    </div>
+    </Flush>
   );
 }
 
@@ -887,13 +906,14 @@ export function ConfigScreen(props: { lang: ConfigLang }) {
 
   return (
     <div className={styles.page} lang={lang} dir={lang === "fa" ? "rtl" : "ltr"}>
-      <Facts summary>
-        <Fact label={t("currentVersion")}>{data.current.versionNo ? configNumber(lang, data.current.versionNo) : t("none")}</Fact>
-        {data.current.versionNo ? <Fact label={t("publishedAt")}>{configDate(lang, data.current.publishedAt)}</Fact> : null}
-        {data.current.versionNo ? <Fact label={t("publishedBy")}>{ctx.name(data.current.publishedBy)}</Fact> : null}
-      </Facts>
+      <Strip>
+        <Term label={t("currentVersion")}>{data.current.versionNo ? configNumber(lang, data.current.versionNo) : t("none")}</Term>
+        {data.current.versionNo ? <Term label={t("publishedAt")}>{configDate(lang, data.current.publishedAt)}</Term> : null}
+        {data.current.versionNo ? <Term label={t("publishedBy")}>{ctx.name(data.current.publishedBy)}</Term> : null}
+      </Strip>
       {data.current.versionNo === 0 ? <StatusBanner tone="warning">{t("nothingPublished")}</StatusBanner> : null}
       {notice ? <StatusBanner tone={notice.tone}>{notice.text}</StatusBanner> : null}
+      <Folder>
       <Tabs
         items={[
           { id: "settings", label: t("tabSettings"), edited: mark("settings") },
@@ -948,6 +968,7 @@ export function ConfigScreen(props: { lang: ConfigLang }) {
           ) : null}
         </TabPanel>
       ))}
+      </Folder>
     </div>
   );
 }
