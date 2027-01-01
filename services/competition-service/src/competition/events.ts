@@ -43,9 +43,19 @@ function boundFeeConditions(value: unknown): [string | null, string | null] {
 }
 
 /**
+ * The publication and the cancellation of one opportunity never run at the same time, also when the
+ * competition does not exist yet and so has no lock row: without this, a cancellation could find no
+ * competition while the publication that creates it had not committed, and each would miss the other.
+ */
+async function lockPublicationOrder(db: PoolClient, opportunityId: string): Promise<void> {
+  await query("SELECT pg_advisory_xact_lock(hashtext('opportunity_publication:' || $1))", [opportunityId], db);
+}
+
+/**
  * Builds the competition-local copy of a published opportunity (architecture.md §2.8).
  * competition-service never reads PG-opportunity (Decision D-061); everything it enforces
- * comes from this event. Repeated delivery changes nothing.
+ * comes from this event. Repeated delivery changes nothing. When the cancellation of the opportunity
+ * arrived first, the competition is created as cancelled (TD-006).
  */
 export const onOpportunityPublished: EventHandler = async (envelope: Envelope) => {
   const p = envelope.payload;
@@ -53,6 +63,7 @@ export const onOpportunityPublished: EventHandler = async (envelope: Envelope) =
   // Rules this service does not know cannot be enforced by it: the event is refused and stays with the broker.
   if (!knownRuleVersion(text(p, "rule_version"))) throw new Error("The competition rule version is not known to this service");
   await withTransaction(async (db) => {
+    await lockPublicationOrder(db, opportunityId);
     await query(
       `INSERT INTO competition_lock (opportunity_id, lock_version, updated_at)
        VALUES ($1, 0, clock_timestamp()) ON CONFLICT (opportunity_id) DO NOTHING`,
@@ -106,6 +117,21 @@ export const onOpportunityPublished: EventHandler = async (envelope: Envelope) =
       db,
     );
     if (inserted.length === 1) {
+      // A cancellation that arrived first (TD-006): the competition exists from its first moment as cancelled.
+      // No offer can exist, so nobody is named and no job is scheduled.
+      const ahead = await query(
+        "UPDATE opportunity_cancellation_ahead SET applied_at = clock_timestamp() WHERE opportunity_id = $1 AND applied_at IS NULL RETURNING opportunity_id",
+        [opportunityId], db,
+      );
+      if (ahead.length === 1) {
+        await query(
+          "UPDATE competition_opportunity SET phase = 'cancelled', closed_at = clock_timestamp(), updated_at = clock_timestamp() WHERE opportunity_id = $1",
+          [opportunityId], db,
+        );
+        await bumpLock(db, opportunityId);
+        console.log(JSON.stringify({ service: "competition-service", event: "publication_applied_as_cancelled", opportunityId }));
+        return;
+      }
       // The scheduled end is the actual end (Decision D-025).
       await scheduleJob(db, { jobType: END_JOB, aggregateId: opportunityId, runAt: text(p, "end_time") });
     }
@@ -140,6 +166,91 @@ export const onOpportunityActivated: EventHandler = async (envelope) => {
       if (known.length === 1) await lockOrganizers(db, [known[0].organizer_party_id]);
     }
     if (!(await lockCompetition(db, opportunityId))) throw new Error("Competition is not known yet");
+    const activated = await query<{ end_time: Date }>(
+      `UPDATE competition_opportunity SET rule_version = $2, activated_at = $3, updated_at = clock_timestamp()
+        WHERE opportunity_id = $1 AND phase = 'open' AND activated_at IS NULL AND $3::timestamptz < end_time
+        RETURNING end_time`,
+      [opportunityId, ruleVersion, new Date(activatedMs).toISOString()],
+      db,
+    );
+    if (activated.length === 0) {
+      const state = (await query<{ phase: string; activated_at: Date | null }>(
+        "SELECT phase, activated_at FROM competition_opportunity WHERE opportunity_id = $1", [opportunityId], db,
+      ))[0];
+      // Open and still unactivated here means the activation is dated at or after the end: it is not applied.
+      if (state?.phase === "open" && !state.activated_at) {
+        console.log(JSON.stringify({ service: "competition-service", event: "activation_not_before_end_ignored", opportunityId, activatedAt: new Date(activatedMs).toISOString() }));
+      }
+      return;
+    }
+    // The end job may have passed already without closing anything. One pending end job is enough.
+    const pending = await query(
+      "SELECT 1 FROM scheduled_job WHERE job_type = $1 AND aggregate_id = $2 AND status IN ('pending', 'leased') LIMIT 1", [END_JOB, opportunityId], db,
+    );
+    if (pending.length === 0) await scheduleJob(db, { jobType: END_JOB, aggregateId: opportunityId, runAt: activated[0].end_time });
+    // A competition that becomes active while its organizer is known to be revoked is frozen from its
+    // first moment (D-238 item 3). While the copy is unknown nothing is frozen on an old record: the
+    // comparison that makes it known freezes what has to be frozen.
+    if (partyRestrictionSyncEnabled()) {
+      const organizer = (await query<{ organizer_party_id: string }>(
+        "SELECT organizer_party_id FROM competition_opportunity WHERE opportunity_id = $1", [opportunityId], db,
+      ))[0].organizer_party_id;
+      if ((await partyRestrictionState(organizer, db)).state === "known") await freezeCompetitionsOf(db, [organizer]);
+    }
+  });
+};
+
+/** TD-036: the most parties one `competition.cancellation_recipients` event names. */
+export const CANCELLATION_RECIPIENTS_PAGE = 500;
+
+/**
+ * Names the participants of a cancelled competition (D-024, TD-036): the parties that held an
+ * effective offer when the cancellation was applied, in pages. A withdrawn or invalidated offer
+ * names nobody, and a competition without offers produces no event. The organizer is not in
+ * the list: `opportunity.cancelled` names that party already.
+ */
+export async function announceCancellationRecipients(
+  db: PoolClient, opportunityId: string, cancelledAt: string, pageSize = CANCELLATION_RECIPIENTS_PAGE,
+): Promise<number> {
+  const parties = (await query<{ participant_party_id: string }>(
+    "SELECT participant_party_id FROM offer WHERE opportunity_id = $1 AND status = 'active' ORDER BY participant_party_id",
+    [opportunityId],
+    db,
+  )).map((row) => row.participant_party_id);
+  const pageCount = Math.ceil(parties.length / pageSize);
+  for (let page = 1; page <= pageCount; page += 1) {
+    await enqueueEvent(db, {
+      eventType: "competition.cancellation_recipients",
+      aggregateId: opportunityId,
+      actorId: "system",
+      payload: {
+        opportunity_id: opportunityId, cancelled_at: cancelledAt, page, page_count: pageCount,
+        participant_party_ids: parties.slice((page - 1) * pageSize, page * pageSize),
+      },
+    });
+  }
+  return pageCount;
+}
+
+/** Cancellation stops the competition; offer history stays as evidence. */
+export const onOpportunityCancelled: EventHandler = async (envelope) => {
+  const opportunityId = text(envelope.payload, "opportunity_id");
+  await withTransaction(async (db) => {
+    await lockPublicationOrder(db, opportunityId);
+    // opportunity-service cancels only what it has published, so an unknown competition means that the
+    // publication has not been applied yet: it was dead-lettered, was sent before this queue existed, or was
+    // overtaken. The cancellation is kept (TD-006) and acknowledged; the publication that arrives later creates
+    // the competition as cancelled. Refusing it, as before, left nothing behind once it was dead-lettered, and a
+    // publication replayed alone then opened a competition for a cancelled opportunity.
+    if (!(await lockCompetition(db, opportunityId))) {
+      const kept = await query(
+        `INSERT INTO opportunity_cancellation_ahead (opportunity_id, source_event_id, event_time) VALUES ($1, $2, $3)
+         ON CONFLICT (opportunity_id) DO NOTHING RETURNING opportunity_id`,
+        [opportunityId, envelope.event_id, envelope.timestamp], db,
+      );
+      if (kept.length === 1) console.log(JSON.stringify({ service: "competition-service", event: "cancellation_kept_ahead_of_publication", opportunityId }));
+      return;
+    }
     const activated = await query<{ end_time: Date }>(
       `UPDATE competition_opportunity SET rule_version = $2, activated_at = $3, updated_at = clock_timestamp()
         WHERE opportunity_id = $1 AND phase = 'open' AND activated_at IS NULL AND $3::timestamptz < end_time

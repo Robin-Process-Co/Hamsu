@@ -171,7 +171,7 @@ export async function resetDb(): Promise<void> {
               party_volume_entry, invoice_status_transition, volume_correction, invoice_settlement, party_tier_determination, volume_ledger_milestone
      RESTART IDENTITY CASCADE`,
     );
-    await db.query("TRUNCATE confirmation_review_step, confirmation_review, fee_account_text_version RESTART IDENTITY CASCADE",
+    await db.query("TRUNCATE confirmation_review_step, confirmation_review, fee_account_text_version, opportunity_cancellation_ahead RESTART IDENTITY CASCADE",
     );
   });
   // Decision D-205: the migration leaves issuance disabled. Since D-326 an invoice is issued at the
