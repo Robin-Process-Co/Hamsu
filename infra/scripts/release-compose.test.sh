@@ -70,7 +70,8 @@ c = json.load(open(sys.argv[1])); service, name = sys.argv[2].split(":"); values
 values.pop(name) if len(sys.argv) < 4 else values.update({name: sys.argv[3]}); print(json.dumps(c))' "$DIR/$1.json" "${@:2}" | python3 infra/security/check-release-compose.py "$1"; }
 # The switches for stage alone: the word that opens each there is refused in production, any other on both.
 for entry in identity-service:SYNTHETIC_PARTICIPATION_ENABLED=true identity-service:FEE_DEBT_SYNC_ENABLED=comparison \
-  opportunity-service:STAGE_OPPORTUNITY_REVIEW_ENABLED=true admin-panel:STAGE_OPPORTUNITY_REVIEW_ENABLED=true; do
+  opportunity-service:STAGE_OPPORTUNITY_REVIEW_ENABLED=true admin-panel:STAGE_OPPORTUNITY_REVIEW_ENABLED=true \
+  identity-service:RESULT_CONFIRMATION_SMS_ENABLED=true notification-service:NOTIFICATION_RESULT_CONFIRMATION_SMS_ENABLED=true; do
   switch=${entry%=*} word=${entry#*=} name=${entry#*:}; name=${name%=*}
   pass "$switch opened on stage" setting stage "$switch" "$word"
   refused "$switch opened in production" "$name is missing or holds" setting prod "$switch" "$word"

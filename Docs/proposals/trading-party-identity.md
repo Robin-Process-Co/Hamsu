@@ -238,7 +238,7 @@ A party may be joined later, so the final party of an id can change. A consumer 
 
 ### 4.4 Confirmation of a competition result, version 1 (D-291)
 
-`identity-service` sends and checks the one-time code; `competition-service` keeps the window, the set and the result. Three routes for `svc-competition-service` only, audience `hamsu-result-confirmation`. Kong does not route them. **Built and switched off: without `RESULT_CONFIRMATION_SMS_ENABLED`, a literal `"false"` in Compose except in the stage file, no code is made.**
+`identity-service` sends and checks the one-time code; `competition-service` keeps the window, the set and the result. Three routes for `svc-competition-service` only, audience `hamsu-result-confirmation`. Kong does not route them. **Built; on for Test/Stage only (D-363). Without `RESULT_CONFIRMATION_SMS_ENABLED`, a literal `"false"` everywhere except in the stage file, no code is made.**
 
 | `POST /internal/identity/result-confirmation/…` | In | Out (200) |
 |---|---|---|

@@ -20,6 +20,7 @@ services:
     environment:
       HAMSU_APP_ENV: production
       ACCESS_CODE_SMS_ENABLED: "false"
+      RESULT_CONFIRMATION_SMS_ENABLED: "false" # Stage only (D-363)
       SYNTHETIC_PARTICIPATION_ENABLED: "false" # Stage only
       FEE_DEBT_SYNC_ENABLED: "false"
   opportunity-service:
@@ -40,6 +41,7 @@ services:
     environment:
       MAGFA_SMS_ENABLED: "false" # the stage file switches it on
       NOTIFICATION_ACCESS_CODE_SMS_ENABLED: "false"
+      NOTIFICATION_RESULT_CONFIRMATION_SMS_ENABLED: "false" # Stage only (D-363)
       TEMPLATE_PUBLICATION_ENABLED: "false" # the stage file opens it
       CONTACT_VERIFICATION_ENABLED: "false" # the stage file switches it on (D-359)
   audit-service: *two-copies
