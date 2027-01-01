@@ -82,6 +82,9 @@ test("report figures: every closure and every reopening counts, whoever reopened
   }
   const figures = await supportFigures({ from: today, to: today });
   assert.deepEqual([counts(figures.closed), counts(figures.reopened)], [[10], [15]]);
+  const yesterday = new Date(Date.now() - 86_400_000).toLocaleDateString("en-CA", { timeZone: "Asia/Tehran" });
+  const before = await supportFigures({ from: yesterday, to: yesterday });
+  assert.deepEqual([before.closed, before.reopened], [[], []]);
 });
 
 test("report figures: messages and codes", async () => {
@@ -116,4 +119,15 @@ test("report figures: a bad period or filter is refused", async () => {
     { from: "2028-01-01", to: "2029-01-01" }, { from: "0000-01-01", to: "0000-01-02" }, { ...DAY, category: "a\u0000b" }]) {
     await assert.rejects(supportFigures(bad), (e: { code?: string }) => e.code === "VALIDATION_FAILED");
   }
+});
+
+test("report figures: an unknown category matches nothing, and the counts by status hide small groups too", async () => {
+  await clean();
+  await tickets(6);
+  await tickets(2, { status: "closed" });
+  const none = await supportFigures({ ...DAY, category: "no-such-category" });
+  assert.deepEqual([none.opened, none.waiting, none.response], [[], [], []]);
+  assert.deepEqual(await support.ticketCounts(), [
+    { status: "closed", count: "<5", unassigned: "<5" }, { status: "new", count: 6, unassigned: 6 },
+  ]);
 });
