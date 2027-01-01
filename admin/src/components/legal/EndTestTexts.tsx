@@ -31,7 +31,7 @@ export function EndTestTexts(props: { onSend: () => void; onDone: (text: string)
         {asking ? (
           <div role="group" aria-label="بستن ثبت‌نام آزمایشی">
             <p ref={question} tabIndex={-1} className={styles.question}>
-              <strong>ثبت‌نام آزمایشی همین حالا بسته شود؟</strong> ثبت‌نام‌های نیمه‌کاره هم ادامه پیدا نمی‌کنند. حساب‌های ساخته‌شده می‌مانند. برای بازکردن ثبت‌نام باید نسخهٔ تازهٔ هر دو متن آزمایشی را منتشر کنید.
+              <strong>ثبت‌نام آزمایشی همین حالا بسته شود؟</strong> ثبت‌نام‌های نیمه‌کاره هم ادامه پیدا نمی‌کنند. حساب‌های ساخته‌شده می‌مانند. ثبت‌نام فقط وقتی باز می‌شود که مدیر ارشد نسخهٔ تازهٔ هر دو متن آزمایشی را منتشر کند.
             </p>
             <div className={records.confirm}>
               <Button variant="ghost" disabled={busy} onClick={() => setAsking(false)}>انصراف</Button>

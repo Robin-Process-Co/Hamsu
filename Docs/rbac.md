@@ -919,7 +919,7 @@ Three independent keys for the terms, the privacy policy and the consent texts. 
 |---|---|---|
 | `legal_text:view` | Read published versions, drafts, their history and counts of acceptances | Any change; seeing who accepted |
 | `legal_text:manage` | Write and submit drafts | Publishing |
-| `legal_text:publish` | Publish or return a submitted draft, with the references to the owner's approval and the legal review | Publishing a draft that the same account wrote a revision of or submitted; the `super_admin` may, while the approval mode is one (D-352) |
+| `legal_text:publish` | Publish or return a submitted draft, with the references to the owner's approval and the legal review | Publishing a draft that the same account wrote a revision of or submitted; the `super_admin` may, while the approval mode is one (D-352). A test text of Test/Stage is published by the `super_admin` only (D-362); ending registration there follows this key |
 
 Audit: `admin.legal.*`, one record for each operation and refusal. Where two accounts are required, the system does not prove that they belong to two people.
 

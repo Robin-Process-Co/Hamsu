@@ -52,7 +52,7 @@ async function run() {
   const publish = async (kind: LegalDocumentKind) => {
     const draft = await write(kind);
     await submitDraft("writer", draft);
-    return publishDraft("approver", { ...draft, approvalReference: "D-362", legalReviewReference: "none: test text" });
+    return publishDraft("approver", { ...draft, approvalReference: "D-362", legalReviewReference: "none: test text" }, true);
   };
   const contexts = new ParticipationContextService();
   const asked = async (user: string) => (await contexts.forAccount(user)).participant.reasons.includes("LEGAL_TEXT_NOT_ACCEPTED");
@@ -78,7 +78,8 @@ async function run() {
   assert.equal(await code(returnDraft("approver", { ...marked, reason: "Synthetic" })), "TEST_TEXTS_CLOSED");
   on("stage");
   assert.equal(await code(registration.texts("box@example.test")), "LEGAL_TEXT_NOT_PUBLISHED");
-  await publishDraft("approver", { ...marked, approvalReference: "D-362", legalReviewReference: "none: test text" });
+  assert.equal(await code(publishDraft("approver", { ...marked, approvalReference: "D-362", legalReviewReference: "none" })), "SUPER_ADMIN_ONLY", "the permission alone opens no registration");
+  await publishDraft("approver", { ...marked, approvalReference: "D-362", legalReviewReference: "none: test text" }, true);
   await assert.rejects(query(
     `INSERT INTO test_legal_text_version (kind, version_number, sections, valid_from, requires_acceptance, published_by, approval_reference)
      VALUES ('terms',9,$1,NOW()::date,TRUE,'x','x')`, [JSON.stringify(texts("[آزمایشی] متن", "Text"))]), /label_check/);

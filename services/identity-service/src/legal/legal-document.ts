@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from "@nestjs/common";
 import type { PoolClient } from "pg";
 import { approvesAlone } from "../approval-mode";
 import { query, queryOn, withTransaction } from "../db";
@@ -216,6 +216,10 @@ export async function publishDraft(operatorId: string, input: { draftId: string;
   if (!legalReviewReference) throw invalid("legalReviewReference");
   return withTransaction(async (client) => {
     const draft = await held(client, input.draftId, input.revision);
+    // Both test texts open registration on Stage, also again after it was ended.
+    if (isTest(draft.kind) && !superAdmin) {
+      throw new ForbiddenException({ code: "SUPER_ADMIN_ONLY", message: "Only the Super Admin publishes a test text" });
+    }
     if (draft.status !== "submitted") throw conflict("DRAFT_NOT_SUBMITTED", "Only a submitted draft is published");
     const own = (await authorsOf(draft.draft_id, queryOn(client))).includes(operatorId);
     if (own && !(await approvesAlone(client, "legal_text", superAdmin))) {
