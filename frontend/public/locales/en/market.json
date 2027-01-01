@@ -488,7 +488,7 @@
     "codeLabel": "Result confirmation code",
     "codeHelp": "Enter the six-digit code from the SMS. It is valid for 5 minutes, and a new code does not extend the deadline.",
     "submit": "Confirm the result",
-    "codeSent": "The code was sent to your verified mobile number. Nothing is confirmed until you enter it.",
+    "codeSent": "The confirmation code was sent. Nothing is confirmed until you enter it.",
     "codeSentUnknown": "We could not confirm that the SMS was sent. If a code arrives, enter it here; otherwise ask for a new one when the button is available.",
     "recorded": "Your confirmation is recorded.",
     "held": "Confirmation of the result is not open yet. No time runs until then, and you get the full time once it opens.",
