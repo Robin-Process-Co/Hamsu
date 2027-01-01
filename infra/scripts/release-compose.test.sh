@@ -71,7 +71,7 @@ for pair in "dev false" "stage true" "prod false"; do
 import json, sys
 services = json.load(open(sys.argv[1]))["services"]
 notification, identity = (services[name]["environment"] for name in ("notification-service", "identity-service"))
-for owner, name in ((notification, "MAGFA_SMS_ENABLED"), (notification, "NOTIFICATION_ACCESS_CODE_SMS_ENABLED"), (identity, "ACCESS_CODE_SMS_ENABLED"), (notification, "TEMPLATE_PUBLICATION_ENABLED")):
+for owner, name in ((notification, "MAGFA_SMS_ENABLED"), (notification, "NOTIFICATION_ACCESS_CODE_SMS_ENABLED"), (identity, "ACCESS_CODE_SMS_ENABLED"), (notification, "TEMPLATE_PUBLICATION_ENABLED"), (notification, "CONTACT_VERIFICATION_ENABLED")):
     assert owner[name] == sys.argv[2], name
 for name in ("UNDERTAKING_CODE_SMS_ENABLED", "RESULT_CONFIRMATION_SMS_ENABLED", "FEE_DEBT_SYNC_ENABLED", "PARTY_RESTRICTION_EVENTS_ENABLED", "UNDERTAKING_DUE_EVENTS_ENABLED", "IDENTITY_NOTICE_EVENTS_ENABLED", "MALWARE_SCAN_ALERTS_ENABLED"):
     assert identity[name] == "false", name

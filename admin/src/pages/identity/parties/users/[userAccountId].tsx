@@ -118,6 +118,7 @@ export default function UserPartyDetailPage() {
               <RecordView>
                 <RecordSection title="ثبت‌نام" note="تأیید ایمیل به‌معنای تأیید احراز هویت نیست.">
                   <Facts>
+                    <Fact label="زمان ثبت">{detail.createdAt ? formatAdminDateTime(String(detail.createdAt)) : "ثبت نشده"}</Fact>
                     <Fact label="مرحلهٔ ثبت‌نام">{adminLabel(REGISTRATION_LIFECYCLE_LABELS, detail.registrationLifecycle)}</Fact>
                     <Fact label="ایمیل تأیید شده">{missing(detail.emailVerified)}</Fact>
                     <Fact label="رمز عبور تنظیم شده">{missing(detail.passwordConfigured)}</Fact>

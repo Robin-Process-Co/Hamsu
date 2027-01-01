@@ -265,14 +265,14 @@ export type WorkList = { area: Area; source: Read; cut: boolean };
 export type ListsState = { read: boolean; whole: boolean; cut: boolean; stale: boolean };
 export function listsState(lists: WorkList[]): ListsState {
   const cut = lists.some((list) => list.cut);
-  return { read: lists.some(({ source }) => source.data !== null), whole: !cut && !lists.some(({ source }) => isLost(source)), cut, stale: lists.some(({ source }) => isStale(source)) };
+  return { read: lists.some(({ source }) => source.data !== null), whole: !cut && lists.every(({ source }) => source.data !== null), cut, stale: lists.some(({ source }) => isStale(source)) };
 }
 /** A part of the lists alone gives no zero, and any other number only as the least. */
 export const countWords = ({ read, whole }: ListsState, n: number): string => (!read || (!whole && n === 0) ? "—" : `${fa(n)}${whole ? "" : "+"}`);
 /** Why an area has no rows. Only fresh and whole lists say that nothing waits. */
 export function emptyWords({ read, whole, stale }: ListsState, oneArea: boolean): string {
   if (!read) return "این بخش خوانده نشد.";
-  if (stale) return "در خواندن قبلی کاری منتظر نبود.";
+  if (stale) return whole ? "در خواندن قبلی کاری منتظر نبود." : "در فهرست‌های خوانده‌شده کاری نبود؛ بخشی از آن‌ها از خواندن قبلی است و بخشی خوانده نشد.";
   if (!whole) return "در فهرست‌های خوانده‌شده کاری منتظر نیست.";
   return oneArea ? "در این بخش کاری منتظر اقدام نیست." : "کاری منتظر اقدام نیست.";
 }
@@ -320,6 +320,12 @@ export function elapsed(startTime: string, endTime: string, now: number): number
   const start = Date.parse(startTime);
   const end = Date.parse(endTime);
   return end <= start ? 100 : Math.round(Math.min(1, Math.max(0, (now - start) / (end - start))) * 100);
+}
+
+/** The open competitions, the next one to end first. One whose time has passed waits for a new read, so it takes no place before a live one. */
+export function runningFirst(items: Competition[], now: number): Competition[] {
+  const end = (item: Competition) => Date.parse(item.endTime);
+  return items.filter((item) => item.status === "open").sort((a, b) => Number(end(a) <= now) - Number(end(b) <= now) || end(a) - end(b));
 }
 
 /** Whole days, hours or minutes until a time, or null when it has passed. */
