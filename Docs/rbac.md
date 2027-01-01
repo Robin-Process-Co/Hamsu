@@ -985,7 +985,7 @@ Ticket and organization access is checked on every request, independently of the
 
 ### `invoice:view`
 
-- **Description:** Read of fee invoices and of the payment evidence recorded for them (receipts with their review record and file) in the Admin plane. Approved by name in Decision D-185 item 4 and registered without grants.
+- **Description:** Read of fee invoices and of the payment evidence recorded for them in the Admin plane: receipts with their review record and file, and for one invoice its number, amount, status and deadline, its payment confirmations by position and time (no identifier, reason, evidence or operator), and whether that record agrees with the invoice at its owner. Approved by name in Decision D-185 item 4 and registered without grants.
 - **Day-one default:** none. The Super Admin holds it by Decision D-189; granted to nobody by seed, migration or default.
 - **Prerequisites:** none. It confirms nothing: the review of a receipt and the confirmation of a payment need `payment:confirm`.
 - **Audit:** The service writes one log line for each authorized read (operator, session, client). An Admin-side audit record of reads of payment evidence does not exist yet and is required before the routes open (`Docs/proposals/payment-receipt-routes.md`); grant/revoke audited.

@@ -637,6 +637,13 @@ test("payment state of one invoice (step 15): the record here and the invoice at
   await confirmPayment(command(inv.invoiceId), at(NOW + 5000));
   const again = await invoicePaymentState(inv.invoiceId);
   assert.deepEqual([again.state, again.confirmations.map((c) => [c.position, c.withdrawnAt !== null])], ["confirmation_not_applied", [[1, true], [2, false]]]);
+  // Settled at the owner with a withdrawn confirmation before the one in force: the owner does not say which one
+  // settled it, so it is not answered as consistent. A voided invoice with a confirmation in force has its own answer.
+  stored.status = "settled";
+  assert.equal(await state(), "settled_unverified_after_withdrawal");
+  stored.status = "voided";
+  assert.equal(await state(), "confirmation_on_voided_invoice");
+  stored.status = "issued";
 
   // Nothing confidential and no identifier of a record is part of the answer (D-179).
   const text = JSON.stringify(again);

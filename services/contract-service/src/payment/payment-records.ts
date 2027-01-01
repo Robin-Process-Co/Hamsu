@@ -84,6 +84,10 @@ export async function listPaymentRecords(input: { from: string; before: string; 
  * - `withdrawal_not_applied`: every confirmation was withdrawn here and the owner still states
  *   the invoice as settled.
  * - `settled_without_confirmation`: the owner states it as settled and no confirmation exists here.
+ * - `settled_unverified_after_withdrawal`: a confirmation is in force and the owner states the
+ *   invoice as settled, but an earlier confirmation was withdrawn here. The owner does not state which
+ *   confirmation settled the invoice, so it may still stand on the withdrawn one: not answered as consistent.
+ * - `confirmation_on_voided_invoice`: a confirmation is in force for an invoice its owner states as voided.
  */
 export type InvoicePaymentState = {
   invoiceId: string;
@@ -95,7 +99,8 @@ export type InvoicePaymentState = {
     withdrawnAt: string | null; withdrawalEventPublished: boolean | null;
   }>;
   confirmationInForce: boolean;
-  state: "consistent" | "confirmation_not_applied" | "withdrawal_not_applied" | "settled_without_confirmation";
+  state: "consistent" | "confirmation_not_applied" | "withdrawal_not_applied" | "settled_without_confirmation"
+    | "settled_unverified_after_withdrawal" | "confirmation_on_voided_invoice";
 };
 
 /**
@@ -138,7 +143,9 @@ export async function invoicePaymentState(invoiceId: string): Promise<InvoicePay
       withdrawalEventPublished: r.withdrawn_at ? published(r.w_event_status) : null,
     })),
     confirmationInForce,
-    state: confirmationInForce === settled ? "consistent"
+    state: confirmationInForce && facts.status === "voided" ? "confirmation_on_voided_invoice"
+      : confirmationInForce && settled && rows.some((r) => r.withdrawn_at !== null) ? "settled_unverified_after_withdrawal"
+      : confirmationInForce === settled ? "consistent"
       : confirmationInForce ? "confirmation_not_applied"
       : rows.length > 0 ? "withdrawal_not_applied" : "settled_without_confirmation",
   };
