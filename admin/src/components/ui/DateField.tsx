@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import {
-  dayNumberToIso, formatDateDisplay, formatDateInput, fromDayNumber, isoToDayNumber, localizeDigits, monthLength, monthNames, parseDateInput,
+  dayNumberToIso, formatDateDisplay, formatDateInput, fromDayNumber, isoToDayNumber, localizeDigits, monthLength, monthNames,
   toDayNumber, todayIso, weekdayNames, weekdayOf, weekStart,
 } from "../../lib/date/calendar";
-import { parseTimeInput } from "../../lib/date-input";
+import { parseTimeInput, typedDay } from "../../lib/date-input";
 import styles from "./DateField.module.css";
 import { Field, TextInput, type Requirement } from "./Field";
 import fieldStyles from "./Field.module.css";
@@ -125,7 +125,7 @@ function Calendar({ id, selected, onPick, onClose }: { id: string; selected: num
 
 /**
  * Entry of a day in the Jalali calendar (design-system.md §11.5). The value is the ISO day `YYYY-MM-DD`, empty,
- * or the text as typed, which is never an ISO day; `isDay` tells them apart.
+ * or the typed text, which `typedDay` never gives in the form of an ISO day; `isDay` tells them apart.
  */
 export function DateField(props: {
   id?: string;
@@ -180,11 +180,7 @@ export function DateField(props: {
         <input
           id={id} type="text" inputMode="numeric" autoComplete="off" dir="ltr" className={`${fieldStyles.control} ${styles.input} ltr-isolate`}
           value={text} disabled={disabled} aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-hint ${id}-error` : `${id}-hint`}
-          onChange={(event) => {
-            const typed = event.target.value;
-            const parsed = parseDateInput(typed, CALENDAR);
-            write(parsed.kind === "valid" ? parsed.iso : typed.trim(), typed);
-          }}
+          onChange={(event) => write(typedDay(event.target.value), event.target.value)}
           onBlur={() => setText(textOf(value))}
         />
         <button

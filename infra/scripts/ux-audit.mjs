@@ -1843,6 +1843,15 @@ const receiptReview = (stop) => async (page) => {
       await button("تأیید پرداخت").click();
       await main.getByText(/این تاریخ در تقویم شمسی وجود ندارد/).waitFor();
       await main.getByText(/ساعت و دقیقهٔ واریز را وارد کنید/).waitFor();
+      // With dashes the same kind of day looks like an ISO day; it must be refused too, without a question.
+      await time.fill("09:15");
+      await evidence.fill("SYNTHETIC-STATEMENT-9");
+      for (const text of ["1405-12-30", "1405-07-31"]) {
+        await day.fill(text);
+        await button("تأیید پرداخت").click();
+        await main.getByText(/این تاریخ در تقویم شمسی وجود ندارد/).waitFor();
+        check((await page.getByText("پرداخت کامل این صورتحساب تأیید شود؟").count()) === 0 && sent.length === 0, `${text} is refused`);
+      }
       await day.fill("1405/09/29");
       await button("باز کردن تقویم").click();
       return focused("۲۹ آذر ۱۴۰۵");
@@ -2025,7 +2034,7 @@ const legalEdit = (stop) => async (page) => {
   if (stop === "typed") return;
   await page.locator("#legal-note").fill("تغییر نمونه");
   if (stop === "saved") {
-    await main.getByLabel("روز شروع").fill("1405/12/30");
+    await main.getByLabel("روز شروع").fill("1405-12-30");
     await main.getByRole("button", { name: "ذخیرهٔ پیش‌نویس" }).click();
     await legalShown(page, /این تاریخ در تقویم شمسی وجود ندارد/);
     check(sent.length === 0, "a day that does not exist is not saved");

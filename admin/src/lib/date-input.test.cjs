@@ -8,7 +8,7 @@ require("ts-node").register({
   project: path.join(__dirname, "../../tsconfig.json"),
 });
 require.extensions[".css"] = (module) => { module.exports = new Proxy({}, { get: (_, name) => String(name) }); };
-const { INVALID_DAY, isDay, parseTimeInput } = require("./date-input.ts");
+const { INVALID_DAY, isDay, parseTimeInput, typedDay } = require("./date-input.ts");
 const calendar = require("./date/calendar.ts");
 
 // Main and Admin are built apart, so the conversion is the same file in both, not a second version of it.
@@ -18,6 +18,10 @@ assert.equal(source("date/calendar.ts"), source("../../../frontend/src/lib/date/
 for (const text of ["1405/09/29", "۱۴۰۵/۹/۲۹", "١٤٠٥-٠٩-٢٩"]) assert.deepEqual(calendar.parseDateInput(text, "jalali"), { kind: "valid", iso: "2026-12-20" }, text);
 assert.equal(calendar.parseDateInput("1405/12/30", "jalali").kind, "invalid", "1405 is no leap year");
 assert.deepEqual([isDay("2026-12-20"), isDay(""), isDay("1405/12/30"), isDay("2026-02-30")], [true, false, false, false]);
+
+// With dashes a day that does not exist looks like an ISO day. It must never pass for one.
+for (const text of ["1405-12-30", "1405-07-31", " 1405-07-31 ", "1405/12/30", "1405-07-3x", "2026-12-32"]) assert.equal(isDay(typedDay(text)), false, text);
+assert.deepEqual(["1405-07-31", "1405-09-29", "۱۴۰۵/۹/۲۹", "  "].map(typedDay), ["1405/07/31", "2026-12-20", "2026-12-20", ""]);
 
 for (const [text, time] of [["9:15", "09:15"], ["۰۹:۱۵", "09:15"], ["٢٣.٥٩", "23:59"], [" 0:00 ", "00:00"]]) assert.equal(parseTimeInput(text), time, text);
 for (const text of ["", "9", "24:00", "12:60", "9:5", "9:15 PM", "-1:00"]) assert.equal(parseTimeInput(text), null, text);
