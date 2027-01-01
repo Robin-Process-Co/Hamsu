@@ -39,6 +39,8 @@ services:
     environment:
       NODE_ENV: production
       HAMSU_APP_ENV: stage
+      # Who may register here (D-362). Private: deploy-vps writes it into .env. Empty means nobody.
+      REGISTRATION_TEST_MAILBOXES: ${REGISTRATION_TEST_MAILBOXES:-}
       ACCESS_CODE_SMS_ENABLED: "true"
   opportunity-service: *production-mode
   competition-service: *production-mode
@@ -51,6 +53,8 @@ services:
       NODE_ENV: production
       MAGFA_SMS_ENABLED: "true"
       NOTIFICATION_ACCESS_CODE_SMS_ENABLED: "true"
+      # Team contacts an administrator enters are verified by a real SMS (D-359). Stage only.
+      CONTACT_VERIFICATION_ENABLED: "true"
       # Publishing a message text is open on stage only (D-287); the two-person rule still applies.
       TEMPLATE_PUBLICATION_ENABLED: "true"
   audit-service: *production-mode

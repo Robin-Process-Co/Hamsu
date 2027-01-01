@@ -7,7 +7,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SCRIPT="$ROOT/infra/scripts/recovery-set.sh"
 PG="postgres:16.16-alpine@sha256:a21b89cba8b1d2fde2c32d6bf5b50d540ab370ac05e93dfc63ad36a8893341ae"
 FILES_IMAGE="$(sed -n 's/^ *image: \(chrislusf\/seaweedfs:.*\)$/\1/p' "$ROOT/docker-compose.dev.yml" | head -n1)"
-VAULT_IMAGE="$(sed -n 's/^ *image: \(hashicorp\/vault:.*\)$/\1/p' "$ROOT/docker-compose.vault.yml" | head -n1)"
+VAULT_IMAGE="$(sed -n 's/^ *image: \(ghcr.io\/robin-process-co\/hamsu-vault:.*\)$/\1/p' "$ROOT/docker-compose.vault.yml" | head -n1)"
 export HAMSU_RESTORE_PG_IMAGE="$PG"
 P="hamsu-set-$$"; WORK="$(mktemp -d)"; OK=0; BAD=0
 pass() { OK=$((OK + 1)); echo "PASS $1"; }

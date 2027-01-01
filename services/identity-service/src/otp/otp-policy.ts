@@ -29,6 +29,13 @@ export const OTP_MAX_SENDS_PER_DAY = 10;
 export const OTP_ACCOUNT_MAX_SENDS_PER_HOUR = 20;
 export const OTP_ACCOUNT_MAX_SENDS_PER_DAY = 50;
 
+/**
+ * Registration codes for one mailbox, over all registration requests (§5.2, by destination). The limits per request
+ * hold for an address as well; these hold for all `+tag` forms of it together. Technical values.
+ */
+export const OTP_MAILBOX_MAX_SENDS_PER_HOUR = 20;
+export const OTP_MAILBOX_MAX_SENDS_PER_DAY = 50;
+
 export type ChallengeStatus =
   | "open"
   | "consumed"

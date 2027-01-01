@@ -2,6 +2,8 @@
 # Development-host Vault SMTP bootstrap (authorized Linux only).
 # Idempotent init of file-backend Vault + AppRole + Agent for /opt/hamsu.
 # Does NOT enable Admin credential submission (SMTP_SECURE_STORAGE_READY).
+#   vault-smtp-dev-bootstrap.sh          restart Vault with the pinned image and prepare it
+#   vault-smtp-dev-bootstrap.sh images   only fetch the images; a release calls this before its first change
 set -euo pipefail
 
 ROOT="${HAMSU_ROOT:-/opt/hamsu}"
@@ -13,6 +15,43 @@ APPROLE_DIR="$STATE_DIR/approle"
 KEYS_DIR="$STATE_DIR/keys"
 READINESS_DIR="$ROOT/var/smtp-readiness"
 export VAULT_ADDR="${VAULT_ADDR:-http://127.0.0.1:8200}"
+
+fail() { echo "vault_smtp_bootstrap: FAIL — $*" >&2; exit 1; }
+
+# The running Vault is removed only when its successor is on this host.
+vault_images="$("${COMPOSE[@]}" config --format json </dev/null | python3 -c '
+import json, sys
+print("\n".join(sorted({s["image"] for s in json.load(sys.stdin)["services"].values() if s.get("image", "").startswith(("hashicorp/vault:", "ghcr.io/robin-process-co/hamsu-vault:"))})))')" \
+  && [[ -n "$vault_images" ]] || fail "the Vault image could not be read from Compose"
+# Here under exactly the pinned digest, not only under the same tag.
+image_present() {
+  local name="${1%%@*}"
+  docker image inspect --format '{{join .RepoDigests "\n"}}' "$1" 2>/dev/null </dev/null | grep -qxF "${name%:*}@${1#*@}"
+}
+# A release pulls an image of the private registry before it comes here, with its sign-in; then nothing is
+# pulled. A registry that does not answer for a moment does not end a release, and one that hangs does not
+# hold it up.
+# All attempts together end at one deadline, because the release has a time limit of its own.
+PULL_LIMIT="${VAULT_PULL_LIMIT:-240}" PULL_PAUSE="${VAULT_PULL_PAUSE:-20}"
+pull_deadline=$((SECONDS + ${VAULT_PULL_TOTAL:-480}))
+for img in $vault_images; do
+  [[ "$img" == *@sha256:* ]] || fail "$img is not pinned by digest"
+  for attempt in 1 2 3; do
+    if image_present "$img"; then break; fi
+    [[ "$attempt" == 1 ]] || sleep "$PULL_PAUSE"
+    left=$((pull_deadline - SECONDS))
+    if (( left <= 0 )); then echo "vault_smtp_bootstrap: no time left to pull $img"; break; fi
+    timeout -k 10 "$(( left < PULL_LIMIT ? left : PULL_LIMIT ))" docker pull -q "$img" >/dev/null 2>&1 </dev/null \
+      || echo "vault_smtp_bootstrap: attempt $attempt of 3 to pull $img failed, code $?"
+  done
+  image_present "$img" || fail "cannot pull $img; the running Vault was not touched"
+  echo "vault_smtp_bootstrap: present by digest: $img"
+done
+case "${1:-}" in
+  "") ;;
+  images) exit 0 ;;
+  *) fail "usage: vault-smtp-dev-bootstrap.sh [images]" ;;
+esac
 
 mkdir -p "$APPROLE_DIR" "$KEYS_DIR" "$READINESS_DIR"
 chmod 700 "$STATE_DIR" "$KEYS_DIR" "$APPROLE_DIR"
@@ -31,79 +70,82 @@ print("vault_config_head=")
 print("\n".join(p.read_text(encoding="utf-8").splitlines()[:8]))
 PY
 
+INIT="$KEYS_DIR/init.json"
+vault_exec() {
+  "${COMPOSE[@]}" exec -T -e VAULT_ADDR=http://127.0.0.1:8200 vault vault "$@"
+}
+# One field of Vault's own state: initialized, sealed or version. Fails when Vault gives no answer.
+vault_state() {
+  local out
+  # A sealed or empty Vault ends with code 2 and still answers.
+  out="$(vault_exec status -format=json </dev/null 2>/dev/null)" || [[ $? == 2 ]] || return 1
+  python3 -c 'import json,sys; print(str(json.load(sys.stdin)[sys.argv[1]]).lower())' "$1" <<<"$out" 2>/dev/null
+}
+keys_usable() {
+  python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["unseal_keys_b64"][0] and d["root_token"]' "$INIT" 2>/dev/null
+}
+# Without its key a restarted Vault stays closed: better found while the old one still runs.
+[[ ! -e "$INIT" ]] || keys_usable || fail "$INIT cannot be used; nothing was changed"
+if [[ "$(vault_state initialized || true)" == true && ! -e "$INIT" ]]; then
+  fail "missing $INIT for the running Vault; nothing was changed"
+fi
+
 echo "vault_smtp_bootstrap: bringing up vault overlay (force-recreate)"
 "${COMPOSE[@]}" stop vault-agent-identity vault >/dev/null 2>&1 || true
 "${COMPOSE[@]}" rm -fs vault-agent-identity vault >/dev/null 2>&1 || true
 # Remove any leftover containers from prior compose project names that may still hold :8200.
 docker ps -aq --filter "name=vault" | xargs -r docker rm -f >/dev/null 2>&1 || true
 # Ensure project-prefixed volume exists and is writable (compose project name = hamsu-dev).
-project="$("${COMPOSE[@]}" config --format json 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("name") or "hamsu-dev")' 2>/dev/null || echo hamsu-dev)"
+read -r project vault_image < <("${COMPOSE[@]}" config --format json </dev/null | python3 -c 'import json,sys; c=json.load(sys.stdin); print(c["name"], c["services"]["vault"]["image"])') \
+  && [[ -n "$project" && -n "$vault_image" ]] || fail "the Compose project could not be read"
 vol="${project}_vault-data"
 docker volume create "$vol" >/dev/null 2>&1 || true
-docker run --rm -v "${vol}:/vault/data" alpine:3.22 \
-  sh -c "mkdir -p /vault/data && chmod -R a+rwX /vault/data" \
-  >/dev/null
+docker run --rm --network none --user 0:0 -v "${vol}:/vault/data" --entrypoint sh "$vault_image" \
+  -c "mkdir -p /vault/data && chmod -R a+rwX /vault/data" \
+  >/dev/null </dev/null
 echo "vault_smtp_bootstrap: vault-data volume prepared ($vol)"
 "${COMPOSE[@]}" up -d --force-recreate --no-deps vault
 
-vault_exec() {
-  "${COMPOSE[@]}" exec -T -e VAULT_ADDR=http://127.0.0.1:8200 vault vault "$@"
-}
-
 echo "vault_smtp_bootstrap: waiting for vault listener"
-ready=0
+initialized=""
 for _ in $(seq 1 90); do
-  if curl -fsS --max-time 2 "$VAULT_ADDR/v1/sys/health?standbyok=true&uninitcode=200&sealedcode=200" >/dev/null 2>&1 \
-    || curl -fsS --max-time 2 "$VAULT_ADDR/v1/sys/health?standbyok=true" >/dev/null 2>&1 \
-    || curl -sS --max-time 2 -o /tmp/vault-health.json -w "%{http_code}" "$VAULT_ADDR/v1/sys/health" | grep -qE '200|429|472|473|501|503'; then
-    ready=1
-    break
-  fi
-  # Fallback: container exec status
-  if vault_exec status >/tmp/vault-status.txt 2>&1 || true; then
-    if grep -qE 'Initialized|Sealed|Error checking seal' /tmp/vault-status.txt; then
-      ready=1
-      break
-    fi
-  fi
+  if initialized="$(vault_state initialized)"; then break; fi
   sleep 2
 done
-if [[ "$ready" != "1" ]]; then
-  echo "vault_smtp_bootstrap: FAIL — vault did not become reachable" >&2
+if [[ "$initialized" != true && "$initialized" != false ]]; then
   "${COMPOSE[@]}" ps vault || true
   "${COMPOSE[@]}" logs --tail=80 vault || true
-  exit 1
+  fail "Vault did not become reachable"
 fi
 
-vault_exec status >/tmp/vault-status.txt 2>&1 || true
-echo "vault_smtp_bootstrap: status_snapshot=$(tr '\n' ' ' </tmp/vault-status.txt | head -c 240)"
-
-initialized=0
-if grep -qiE 'Initialized[[:space:]]+true' /tmp/vault-status.txt; then
-  initialized=1
-fi
-
-if [[ "$initialized" != "1" ]]; then
+if [[ "$initialized" == false ]]; then
+  # An empty store beside existing keys means that the data is missing or another volume was mounted.
+  [[ ! -e "$INIT" ]] || fail "the store is empty, but $INIT exists. The keys were not touched; look for the data first"
   echo "vault_smtp_bootstrap: initializing file backend (Shamir 1/1 for development)"
-  if ! vault_exec operator init -key-shares=1 -key-threshold=1 -format=json >"$KEYS_DIR/init.json" 2>"$KEYS_DIR/init.err"; then
-    echo "vault_smtp_bootstrap: FAIL — operator init" >&2
+  new="$(umask 077; mktemp "$KEYS_DIR/init.new.XXXXXX")"
+  if ! vault_exec operator init -key-shares=1 -key-threshold=1 -format=json >"$new" 2>"$KEYS_DIR/init.err" </dev/null; then
     cat "$KEYS_DIR/init.err" >&2 || true
     "${COMPOSE[@]}" logs --tail=80 vault || true
-    exit 1
+    fail "operator init; an answer of Vault, if any, is in $new"
   fi
-  chmod 600 "$KEYS_DIR/init.json"
+  # Never over an existing file: without these keys the store cannot be opened again.
+  ln "$new" "$INIT" && rm -f "$new" || fail "the new keys are in $new and could not be stored as $INIT"
 fi
+[[ -e "$INIT" ]] || fail "missing $INIT for existing Vault volume"
+keys_usable || fail "$INIT cannot be used"
 
-if [[ ! -f "$KEYS_DIR/init.json" ]]; then
-  echo "vault_smtp_bootstrap: FAIL — missing $KEYS_DIR/init.json for existing Vault volume" >&2
-  exit 1
-fi
-
-UNSEAL=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["unseal_keys_b64"][0])' "$KEYS_DIR/init.json")
-ROOT_TOKEN=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["root_token"])' "$KEYS_DIR/init.json")
+UNSEAL=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["unseal_keys_b64"][0])' "$INIT")
+ROOT_TOKEN=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["root_token"])' "$INIT")
 
 echo "vault_smtp_bootstrap: unseal (non-destructive)"
-vault_exec operator unseal "$UNSEAL" >/dev/null || true
+printf '%s\n' "$UNSEAL" | "${COMPOSE[@]}" exec -T -e VAULT_ADDR=http://127.0.0.1:8200 vault \
+  sh -c 'read -r key && vault operator unseal "$key" >/dev/null' || fail "Vault did not accept its key"
+sealed=""
+for _ in $(seq 1 30); do sealed="$(vault_state sealed || true)"; [[ "$sealed" != false ]] || break; sleep 1; done
+[[ "$sealed" == false ]] || fail "Vault is still sealed"
+version="$(vault_state version)" || fail "Vault does not tell its version"
+[[ "${vault_image%%@*}" == *"vault:$version" ]] || fail "Vault runs $version, not the pinned image"
+echo "vault_smtp_bootstrap: unsealed, version $version"
 
 vault_cli() {
   "${COMPOSE[@]}" exec -T \

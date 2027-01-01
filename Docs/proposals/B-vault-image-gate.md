@@ -1,7 +1,7 @@
 # Vault image D-132 gate status
 
 **Date:** 2026-12-14  
-**Status:** Temporary exception **active** — `SE-132-VAULT-2.2.2-18c03dcc`.  
+**Status:** Closed 2026-12-31. The pin is now `hashicorp/vault:2.2.3` on the strict scan path, without an exception (`infra/security/IMAGE_PINS.md`). The text below is the record of the former exception `SE-132-VAULT-2.2.2-18c03dcc`.  
 **Not** covered by Keycloak exception `SE-132-KEYCLOAK`. Do **not** merge the two allowlists.
 
 ## Provenance

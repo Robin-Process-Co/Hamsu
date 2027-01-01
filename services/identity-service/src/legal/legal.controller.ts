@@ -6,6 +6,7 @@ import {
 import { Equals, IsIn, IsOptional, IsUUID, Matches } from "class-validator";
 import { IdentityErrorBodyDto } from "../dto/auth.dto";
 import { assertBrowserMutation, browserSessionId } from "../oidc/browser-session";
+import { registrationLimited } from "../registration-limit";
 import { SessionService } from "../session.service";
 import { IDENTITY_CONSENT_KINDS, IdentityConsentService, type ConsentLanguage, type IdentityConsentKind } from "./identity-consent";
 import {
@@ -77,13 +78,13 @@ export class LegalTextController {
   @Get()
   @Header("Cache-Control", "no-store")
   @ApiOperation({ summary: "The published privacy policy or terms in force" })
-  @ApiOkResponse({ description: "{ kind, version: null | { version, validFrom, sections: { fa: [{ title, paragraphs }], en: […] } } }. null: nothing is published" })
+  @ApiOkResponse({ description: "{ kind, version: null | { version, validFrom, sections: { fa: [{ title, paragraphs }], en: […] } } }. null: nothing is published. testRegistrationOnly: on Test/Stage only the mailboxes of the test can register (D-362)" })
   @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
   @ApiNotFoundResponse({ type: IdentityErrorBodyDto, description: "LEGAL_TEXT_NOT_FOUND: the version that was asked for is not published or not in effect yet" })
   async read(@Query() { kind, version }: LegalTextQueryDto) {
     const text = await legalText(kind, version);
     if (version && !text) throw new NotFoundException({ code: "LEGAL_TEXT_NOT_FOUND", message: "No such version" });
-    return { kind, version: text };
+    return { kind, version: text, testRegistrationOnly: registrationLimited() };
   }
 
   @Get("versions")

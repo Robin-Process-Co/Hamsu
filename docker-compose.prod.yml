@@ -30,6 +30,7 @@ services:
       MAGFA_SMS_ENABLED: "false" # the stage file switches it on
       NOTIFICATION_ACCESS_CODE_SMS_ENABLED: "false"
       TEMPLATE_PUBLICATION_ENABLED: "false" # the stage file opens it
+      CONTACT_VERIFICATION_ENABLED: "false" # the stage file switches it on (D-359)
   audit-service: *two-copies
   config-service: *two-copies
   kong: *two-copies

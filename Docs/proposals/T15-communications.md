@@ -12,7 +12,7 @@ Nothing below is active or operationally accepted. "Tested" means automated test
 
 | # | Policy | State | Missing before use |
 |---|---|---|---|
-| 1 | Contact verification | implemented, tested, off (`CONTACT_VERIFICATION_ENABLED`); parameters approved | published text, SMS adapter (§3A), operator authorization |
+| 1 | Contact verification | implemented, tested; on for stage only (D-359, `CONTACT_VERIFICATION_ENABLED`), off elsewhere; parameters approved | published text, SMS adapter (§3A), operator authorization |
 | 2 | 60-minute reminder | implemented, tested | publication of the approved text |
 | 3 | Recovery on three channels | implemented, tested | recipients, publication, providers |
 | 4 | Cancel obsolete alerts | implemented, tested, always on | — |
@@ -308,6 +308,8 @@ Taken over from an earlier requirements note; only what §3A does not already sa
 | credentials | one Vault path per provider, check-and-set writes, write-only Admin fields, version history without values, separate managing and reading roles, audit of every change. Managing them needs permission keys that do not exist |
 | adapter duties | per-provider rate limits; health from real outcomes, not from a stored credential; delivery as `delivered`, `undelivered` or `not_reported`, only from what the provider documents |
 | alerts | two services report on their own, so one cause can raise two incidents. If the reporting service, broker or notification service is down, no alert leaves: that needs a monitor outside this path |
+
+**Report reads (D-357).** `GET support/reports/figures` (`support:reports_view`; priority, category and status filters) gives P-01 to P-03 of the KPI draft, `GET reports/messages` (`communications:delivery_view`; channel filter) P-04 and P-05. `from` and `to` are Tehran days, at most 366. Aggregates only, marked `draft`, with the filters echoed. A true count from 1 to 4 is answered as "<5" (rule 0.6, threshold five, by MasterAgent ruling as a proposal the owner may relax); zero and every other count are exact. A small count can still be worked out from other figures, filters or overlapping periods, and the older `support/reports` counts by status are exact. Closures and reopenings are counted from the ticket history, so those from before it existed (V8) are not counted. An unknown category gives empty figures. Waiting tickets are as they stand when read; notification records removed by retention are no longer counted (those with an unknown outcome are kept and counted). The definitions are still under the owner's review. Screens, charts and export are not built.
 
 ## 3B. Keys of TASK 15 (90-day baseline approved; nothing is rotated)
 

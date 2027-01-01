@@ -3,6 +3,7 @@ import type { Request, Response } from "express";
 import {
   ApiBadRequestResponse,
   ApiConflictResponse,
+  ApiForbiddenResponse,
   ApiHeader,
   ApiOkResponse,
   ApiOperation,
@@ -42,9 +43,10 @@ export class RegisterController {
   @ApiOperation({
     summary: "Start registration",
     description:
-      "Category + initial fields + terms; uniqueness §3 (duplicate → recovery paths); email OTP §4.1. Public endpoint. LEGAL_TEXT_NOT_PUBLISHED (503): the terms or the privacy policy is not published, so nobody registers. LEGAL_TEXT_CHANGED (409): the shown versions are not the ones in force. The password step checks both again.",
+      "Category + initial fields + terms; uniqueness §3 (duplicate → recovery paths); email OTP §4.1. Public endpoint. LEGAL_TEXT_NOT_PUBLISHED (503): the terms or the privacy policy is not published, so nobody registers. LEGAL_TEXT_CHANGED (409): the shown versions are not the ones in force. The password step checks both again. REGISTRATION_TEST_ONLY (403), on Test/Stage only: the address is not one of the test mailboxes.",
   })
   @ApiOkResponse({ type: StartRegistrationResponseDto })
+  @ApiForbiddenResponse({ type: IdentityErrorBodyDto })
   @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
   @ApiConflictResponse({ type: DuplicateIdentifierErrorDto })
   start(@Body() body: StartRegistrationDto) {

@@ -55,7 +55,7 @@ const defaultMail: RecoveryMail = {
 
 /**
  * Username / password recovery (§7.1–§7.2).
- * Destination/network throttle parameters remain OPEN (requirement still in force).
+ * Limited per account here and per network address at the edge (§5.2).
  */
 @Injectable()
 export class RecoveryService {
@@ -82,37 +82,33 @@ export class RecoveryService {
     }
 
     const userAccountId = rows[0].user_account_id;
-    const now = new Date();
-
-    const { rows: stats } = await query<{
-      last_sent: Date | null;
-      sends_hour: string;
-      sends_day: string;
-    }>(
-      `SELECT
-         MAX(created_at) AS last_sent,
-         COUNT(*) FILTER (WHERE created_at > NOW() - INTERVAL '1 hour')::text AS sends_hour,
-         COUNT(*) FILTER (WHERE created_at > NOW() - INTERVAL '24 hours')::text AS sends_day
-       FROM auth_challenge
-       WHERE purpose = $1 AND user_account_id = $2`,
-      [PURPOSE_PASSWORD_RESET_LINK, userAccountId],
-    );
-    const decision = evaluateSendLimits({
-      lastSentAt: stats[0]?.last_sent ? new Date(stats[0].last_sent) : null,
-      sendsLastHour: Number(stats[0]?.sends_hour ?? 0),
-      sendsLastDay: Number(stats[0]?.sends_day ?? 0),
-      now,
-    });
-    // Enumeration-safe: do not reveal rate-limit via distinct error when no account;
-    // when account exists, still enforce §5.2 intervals silently by skipping send.
-    if (!decision.allowed) {
-      return { accepted: true as const };
-    }
-
     const appBase = recoveryPublicOrigin();
     const token = generateResetToken();
     const challengeId = uuidv4();
-    await withTransaction(async (client) => {
+    const stored = await withTransaction(async (client) => {
+      // One at a time for an account, so that requests at the same moment are counted one after the other.
+      await client.query(`SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))`, [PURPOSE_PASSWORD_RESET_LINK, userAccountId]);
+      const now = new Date();
+      const { rows: stats } = await client.query<{
+        last_sent: Date | null;
+        sends_hour: string;
+        sends_day: string;
+      }>(
+        `SELECT
+           MAX(created_at) AS last_sent,
+           COUNT(*) FILTER (WHERE created_at > NOW() - INTERVAL '1 hour')::text AS sends_hour,
+           COUNT(*) FILTER (WHERE created_at > NOW() - INTERVAL '24 hours')::text AS sends_day
+         FROM auth_challenge
+         WHERE purpose = $1 AND user_account_id = $2`,
+        [PURPOSE_PASSWORD_RESET_LINK, userAccountId],
+      );
+      const decision = evaluateSendLimits({
+        lastSentAt: stats[0]?.last_sent ? new Date(stats[0].last_sent) : null,
+        sendsLastHour: Number(stats[0]?.sends_hour ?? 0),
+        sendsLastDay: Number(stats[0]?.sends_day ?? 0),
+        now,
+      });
+      if (!decision.allowed) return false;
       await client.query(
         `UPDATE auth_challenge SET status = 'superseded'
          WHERE user_account_id = $1 AND purpose = $2 AND status = 'open'`,
@@ -132,7 +128,10 @@ export class RecoveryService {
           now.toISOString(),
         ],
       );
+      return true;
     });
+    // Enumeration-safe: a limit that is reached shows in no answer; the send is left out.
+    if (!stored) return { accepted: true as const };
 
     // Fragment so the token is not sent to the edge, Next.js, or access logs.
     const resetPath = `${appBase}/auth/recover/password/complete#token=${encodeURIComponent(token)}`;
