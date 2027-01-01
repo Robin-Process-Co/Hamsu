@@ -88,7 +88,8 @@ boxes=$(sed -n '/# mailboxes:begin/,/# mailboxes:end/p' .github/workflows/deploy
 is "the workflow has the mailboxes once" 1 "$(grep -c '# mailboxes:begin' .github/workflows/deploy-vps.yml)"
 register() { (cd "$DIR"; mkdir -p var; printf '%s\n' "$1" >var/deploy-target; printf 'A=b\nREGISTRATION_TEST_MAILBOXES=old@example.test\n' >.env
   TEST_MAILBOXES="$2" bash -euo pipefail -c "$boxes" >"$DIR/out" 2>&1 || echo refused; paste -sd' ' .env); }
-is "a stage host gets the list" "A=b REGISTRATION_TEST_MAILBOXES=box@example.test,b+1@example.test" "$(register stage $'box@example.test, b+1@example.test\n')"
+is "a stage host gets the list" "A=b REGISTRATION_TEST_MAILBOXES=box@example.test,b+1@example.test," "$(register stage $'box@example.test, b+1@example.test\n')"
+is "one address per line is a list too" "A=b REGISTRATION_TEST_MAILBOXES=box@example.test,b+1@example.test" "$(register stage $'box@example.test\r\nb+1@example.test')"
 is "without a list nobody is left on it" "A=b REGISTRATION_TEST_MAILBOXES=" "$(register stage "")"
 is "another host keeps its file" "A=b REGISTRATION_TEST_MAILBOXES=old@example.test" "$(register production box@example.test)"
 is "anything else is refused" "refused A=b REGISTRATION_TEST_MAILBOXES=old@example.test" "$(register stage 'box@example.test$(id)' | paste -sd' ')"

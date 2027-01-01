@@ -75,6 +75,8 @@ def problems(services: dict, target: str) -> list[str]:
             found.append(f"{name}: {key} is on without {needed}")
     for name, service in services.items():
         for key, value in environment(name).items():
+            if key == "REGISTRATION_TEST_MAILBOXES":
+                continue  # Addresses, and "test-" or "dev_" is a usual beginning of one.
             if PLACEHOLDER.search(str(value or "")):
                 found.append(f"{name}: {key} holds a published placeholder")
         for part in ("command", "entrypoint"):

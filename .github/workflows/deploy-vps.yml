@@ -329,7 +329,7 @@ jobs:
             fi
             # mailboxes:begin
             if [[ "$(cat var/deploy-target 2>/dev/null)" == stage ]]; then
-              boxes="${TEST_MAILBOXES:-}"; boxes="${boxes//[[:space:]]/}"
+              boxes="${TEST_MAILBOXES:-}"; boxes="${boxes//$'\n'/,}"; boxes="${boxes//[[:space:]]/}"
               [[ "$boxes" =~ ^[A-Za-z0-9@._,+-]*$ ]] || { echo "FAIL: the list of test mailboxes has a character that is not allowed"; exit 1; }
               sed -i '/^REGISTRATION_TEST_MAILBOXES=/d' .env
               echo "REGISTRATION_TEST_MAILBOXES=$boxes" >> .env
