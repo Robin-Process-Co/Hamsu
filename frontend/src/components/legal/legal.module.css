@@ -113,3 +113,68 @@
   min-height: var(--touch-min);
   color: var(--color-action-primary);
 }
+
+.testTexts {
+  display: grid;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+}
+
+.testTexts details + details {
+  border-block-start: 1px solid var(--color-border-subtle);
+}
+
+.testTexts summary {
+  min-height: var(--touch-min);
+  padding: var(--space-2) var(--space-3);
+  color: var(--color-action-primary);
+  line-height: 1.75rem;
+  cursor: pointer;
+}
+
+.testMark {
+  margin-inline-start: var(--space-2);
+  padding: 0.125rem 0.5rem;
+  border-radius: 999px;
+  background: var(--color-surface-selected);
+  color: var(--color-action-primary);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.testText {
+  max-block-size: 20rem;
+  overflow-y: auto;
+  padding: 0 var(--space-3) var(--space-3);
+  line-height: 1.9;
+  overflow-wrap: anywhere;
+}
+
+.testText h2 {
+  margin: var(--space-2) 0 0;
+  font-size: 1rem;
+}
+
+.testText p {
+  margin: 0 0 var(--space-2);
+}
+
+/* The address whose test texts are shown. It stays as it was checked until the person changes it. */
+.address {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--space-3);
+  padding-block-end: var(--space-2);
+  border-block-end: 1px solid var(--color-border-subtle);
+}
+
+.address p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.address p:focus {
+  outline: none;
+}

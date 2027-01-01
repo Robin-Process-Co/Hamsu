@@ -2931,11 +2931,12 @@ const foreignCompany = (lang, stop) => async (page) => {
 
 /** The texts to accept after a sign-in and those accepted before (OD-126). Every answer is SIMULATED. */
 const accountLegal = (lang, stop) => async (page) => {
+  const test = stop.startsWith("test-"); // the texts of a test account (D-362)
   const words = lang === "fa"
     ? { go: "ثبت پذیرش", unchecked: "برای ثبت پذیرش، کادر را علامت بزنید.", done: "ثبت شد", changed: "متن تازه‌ای منتشر شده است", unknown: "ثبت‌شده دیده نمی‌شود", none: "هنوز پذیرشی", due: "متن‌های حقوقی منتظر پذیرش شماست", link: "خواندن و پذیرش", show: "دیدن متن" }
     : { go: "Record my acceptance", unchecked: "Tick the box to record your acceptance.", done: "was recorded.", changed: "A new text was published", unknown: "does not show as recorded", none: "No acceptance of a published text", due: "Legal texts are waiting for your acceptance", link: "Read and accept", show: "Show the text" };
-  const row = (kind, version) => ({ id: `00000000-0000-4000-8000-0000000009e${version}`, kind, version, language: "fa", acceptedAt: at(-24) });
-  let due = stop === "empty" || stop === "accepted" ? [] : [{ kind: "privacy", version: "2" }, { kind: "terms", version: "2" }];
+  const row = (kind, version) => ({ id: `00000000-0000-4000-8000-0000000009e${version}`, kind, version, test, language: "fa", acceptedAt: at(-24) });
+  let due = stop === "empty" || stop.endsWith("accepted") ? [] : [{ kind: "privacy", version: "2", test }, { kind: "terms", version: "2", test }];
   let accepted = stop === "empty" ? [] : [row("privacy", "1")];
   await mainForm(page, lang, stop === "banner" ? "/dashboard" : "/account/legal", (pathname) => {
     if (pathname === "/api/v1/auth/legal-acceptance") return { due, accepted };
@@ -2948,14 +2949,17 @@ const accountLegal = (lang, stop) => async (page) => {
   }
   if (stop === "empty") return page.getByText(words.none).waitFor();
   const asked = [];
-  await page.route("**/api/v1/auth/legal-text*", (r) => {
+  await page.route(test ? "**/api/v1/auth/legal-acceptance/text*" : "**/api/v1/auth/legal-text*", (r) => {
     const { searchParams } = new URL(r.request().url());
+    check(!test || searchParams.get("test") === "true", "a test text asked for as such");
     asked.push(`${searchParams.get("kind")} ${searchParams.get("version")}`);
     const section = (n, words) => ({ title: `${words} ${n}`, paragraphs: [`${words} ${n}. `.repeat(12)] });
     const all = (words) => [1, 2, 3, 4].map((n) => section(n, words));
-    return r.fulfill({ json: { kind: searchParams.get("kind"), version: { version: searchParams.get("version"), validFrom: "2026-12-21", sections: { fa: all("متن نمونهٔ بخش"), en: all("Sample text of section") } } } });
+    return r.fulfill({ json: { kind: searchParams.get("kind"), test, version: { version: searchParams.get("version"), validFrom: "2026-12-21", sections: { fa: all("متن نمونهٔ بخش"), en: all("Sample text of section") } } } });
   });
-  if (stop === "accepted") {
+  const marks = page.getByText(lang === "fa" ? "متن آزمایشی" : "Test text", { exact: true });
+  if (stop.endsWith("accepted")) {
+    check((await marks.count()) === (test ? 1 : 0), "the mark on a test text only");
     await page.getByRole("button", { name: words.show }).nth(1).click();
     await page.getByRole("heading", { level: 3 }).first().waitFor();
     return check(asked.join() === "privacy 1", `the version that was accepted: ${asked}`);
@@ -2966,7 +2970,8 @@ const accountLegal = (lang, stop) => async (page) => {
   await page.locator("#accept-privacy").waitFor();
   // The page is opened twice, and the first visit may still ask while the answers are set: what counts is that no other version is read.
   check(!(await box.isChecked()) && [...new Set(asked)].sort().join() === "privacy 2,terms 2", `an empty box beside the version that is due: ${asked}`);
-  if (stop === "due") return;
+  check((await marks.count()) === (test ? 3 : 0), "the mark on every test text and on no other");
+  if (stop === "due" || stop === "test-due") return;
   if (stop === "partial") {
     await page.route("**/identity-consent/accepted", (r) => r.fulfill({ status: 503, json: { code: "UNAVAILABLE" } }));
     await page.reload({ waitUntil: "load" });
@@ -2978,7 +2983,7 @@ const accountLegal = (lang, stop) => async (page) => {
     if (r.request().method() !== "POST") return r.fallback();
     sent.push(r.request().postDataJSON());
     if (stop === "changed") {
-      due = [due[0], { kind: "terms", version: "3" }];
+      due = [due[0], { kind: "terms", version: "3", test }];
       return r.fulfill({ status: 409, json: { code: "LEGAL_TEXT_CHANGED", message: "synthetic" } });
     }
     if (stop === "lost") return r.abort();
@@ -2993,8 +2998,8 @@ const accountLegal = (lang, stop) => async (page) => {
   await box.check();
   await go.dblclick();
   await page.getByText(words[stop === "lost" ? "unknown" : stop === "changed" ? "changed" : "done"]).first().waitFor();
-  check(JSON.stringify(sent) === JSON.stringify([{ kind: "terms", version: "2", language: lang, accepted: true }]), "one request for the version and the language that were read");
-  if (stop === "done") return check((await box.count()) === 0 && (await page.locator("#accept-privacy").count()) === 1, "only the other text left to accept");
+  check(JSON.stringify(sent) === JSON.stringify([{ kind: "terms", version: "2", language: lang, ...(test ? { test } : {}), accepted: true }]), "one request for the version and the language that were read");
+  if (stop.endsWith("done")) return check((await box.count()) === 0 && (await page.locator("#accept-privacy").count()) === 1, "only the other text left to accept");
   await box.waitFor();
   check(!(await box.isChecked()), "an empty box again");
 };
@@ -3466,25 +3471,70 @@ const legalRestart = (lang) => async (page) => {
 
 /** A test environment (D-362): the notice before anything is typed, and the refusal at the e-mail field with the values kept. SIMULATED. */
 const registrationTestOnly = (lang, stop) => async (page) => {
-  await legalTexts(page, { terms: "1", privacy: "1" }, true);
-  await open(lang === "en" ? "/en/auth/register" : "/auth/register")(page);
   const notice = page.getByText(lang === "fa" ? "اطلاعات واقعی وارد نکنید" : "Do not enter real information");
-  await page.locator("#reg-question").waitFor();
-  await notice.waitFor();
-  if (stop === "notice") return;
-  let sent = 0;
-  await page.route("**/api/v1/auth/register/start", (r) => {
-    sent += 1;
-    return r.fulfill({ status: 403, json: { code: "REGISTRATION_TEST_ONLY", message: "synthetic" } });
+  const email = page.locator("#reg-email");
+  const go = page.locator('form button[type="submit"]');
+  const focused = (id) => page.waitForFunction((d) => document.activeElement?.id === d, id);
+  const section = (words) => [{ title: words, paragraphs: [`${words}. `.repeat(20)] }];
+  const text = (version) => ({ version, validFrom: "2026-12-21", sections: { fa: section("متن نمونهٔ آزمایشی"), en: section("Sample test text") } });
+  const asked = [];
+  const sent = [];
+  await legalTexts(page, {}, true);
+  await page.route("**/api/v1/auth/register/texts", (r) => {
+    asked.push(r.request().postDataJSON());
+    if (stop === "refused") return r.fulfill({ status: 403, json: { code: "REGISTRATION_TEST_ONLY", message: "synthetic" } });
+    if (stop === "missing") return r.fulfill({ status: 503, json: { code: "LEGAL_TEXT_NOT_PUBLISHED", message: "synthetic" } });
+    return r.fulfill({ json: { test: true, terms: text(String(asked.length)), privacy: text("1") } });
   });
+  await page.route("**/api/v1/auth/register/start", (r) => {
+    sent.push(r.request().postDataJSON());
+    if (stop === "texts-changed" && sent.length === 1) return r.fulfill({ status: 409, json: { code: "LEGAL_TEXT_CHANGED", message: "synthetic" } });
+    return r.fulfill({ json: { registrationRequestId: "00000000-0000-4000-8000-0000000009c1", challengeId: "00000000-0000-4000-8000-0000000009c2" } });
+  });
+  await open(lang === "en" ? "/en/auth/register" : "/auth/register")(page);
+  await email.waitFor();
+  await notice.waitFor();
+  check((await page.locator("#reg-question").count()) === 0, "the address before any choice");
+  if (stop === "notice") return;
+  await go.click();
+  await page.locator("#reg-email-error").waitFor();
+  check(asked.length === 0, "no request without an address");
+  await email.fill("synthetic@example.test");
+  await go.click();
+  if (stop === "refused" || stop === "missing") {
+    if (stop === "refused") {
+      await page.waitForFunction((d) => document.querySelector("#reg-email-error")?.textContent.includes(d), lang === "fa" ? "ایمیل‌های تعیین‌شده" : "set up for the test");
+      await focused("reg-email");
+    } else await page.getByText(lang === "fa" ? "متن‌های آزمایشی هنوز منتشر نشده است" : "The test texts are not published yet").waitFor();
+    return check(JSON.stringify(asked) === JSON.stringify([{ email: "synthetic@example.test" }]) && (await email.inputValue()) === "synthetic@example.test" && (await notice.count()) === 1, "one request, the typed value and the notice kept");
+  }
+  await focused("reg-address");
   for (const choice of [0, 1]) await page.locator('[role="group"][aria-labelledby="reg-question"]').getByRole("button").nth(choice).click();
   await page.locator("#reg-nationality").selectOption("DE");
-  await page.locator("#reg-email").fill("synthetic@example.test");
-  await page.locator("#reg-terms").check();
-  await page.locator('form button[type="submit"]').click();
-  await page.locator("#reg-email-error").waitFor();
-  await page.waitForFunction(() => document.activeElement?.id === "reg-email");
-  check(sent === 1 && (await page.locator("#reg-email").inputValue()) === "synthetic@example.test" && (await notice.count()) === 1, "one request, the typed value and the notice kept");
+  const box = page.locator("#reg-terms");
+  await page.locator("#test-text-terms summary").click();
+  await page.locator('#test-text-terms [role="region"]').waitFor();
+  check((await page.locator('a[href$="/terms"], a[href$="/privacy"]').count()) === 0, "no link to a public page of a test text");
+  await box.check();
+  if (stop === "texts") return;
+  if (stop === "address-changed") {
+    await page.getByRole("button", { name: lang === "fa" ? "تغییر ایمیل" : "Change the address" }).click();
+    await focused("reg-email");
+    await email.fill("synthetic+two@example.test");
+    await go.click();
+    await focused("reg-address");
+    return check(asked.length === 2 && !(await box.isChecked()) && (await page.locator("#reg-nationality").inputValue()) === "DE", "the texts asked for again, an empty box and the other fields kept");
+  }
+  await go.click();
+  if (stop === "texts-changed") {
+    await focused("reg-terms");
+    await page.locator("#reg-terms-error").waitFor();
+    check(asked.length === 2 && !(await box.isChecked()), "the test texts read again and an empty box");
+    return check((await email.count()) === 0 && (await page.locator("#reg-address").count()) === 1, "the address kept");
+  }
+  await page.locator("[id^='reg-otp']").first().waitFor();
+  const [body] = sent;
+  check(sent.length === 1 && body.email === "synthetic@example.test" && body.termsVersion === "1" && body.privacyVersion === "1" && body.legalLanguage === lang && body.termsAccepted === true, "one request with the versions that were shown");
 };
 
 /** Without the texts nobody is asked to accept them: no choice, no form, no request (OD-124). SIMULATED. */
@@ -3617,7 +3667,7 @@ const SURFACES = {
     ["home", "/"], ["register", "/auth/register"], ["recover-password", "/auth/recover/password"],
     ["recover-username", "/auth/recover/username"], ["access-support", "/auth/support"],
   ].flatMap(([name, route]) => both(name, (lang) => open(lang === "en" ? `/en${route === "/" ? "" : route}` : route))).concat(
-    both("not-found", notFound), ["closed", "open", "failed"].flatMap((stop) => both(`legal-${stop}`, (lang) => legalPage(lang, stop))).map(([name, go]) => [name, go, new Set([390])]), ["message", "sent"].flatMap((stop) => both(`register-legal-${stop}`, (lang) => legalChanged(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]), ["notice", "refused"].flatMap((stop) => both(`register-test-only-${stop}`, (lang) => registrationTestOnly(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]), both("register-legal-restart", legalRestart).map(([name, go]) => [name, go, DEEP_WIDTHS]), ["closed", "failed"].flatMap((stop) => both(`register-${stop}`, (lang) => registrationClosed(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]), both("signed-out-visit", (lang) => signedOutVisit(lang, "/dashboard")),
+    both("not-found", notFound), ["closed", "open", "failed"].flatMap((stop) => both(`legal-${stop}`, (lang) => legalPage(lang, stop))).map(([name, go]) => [name, go, new Set([390])]), ["message", "sent"].flatMap((stop) => both(`register-legal-${stop}`, (lang) => legalChanged(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]), ["notice", "refused", "missing", "texts", "address-changed", "texts-changed", "sent"].flatMap((stop) => both(`register-test-only-${stop}`, (lang) => registrationTestOnly(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]), both("register-legal-restart", legalRestart).map(([name, go]) => [name, go, DEEP_WIDTHS]), ["closed", "failed"].flatMap((stop) => both(`register-${stop}`, (lang) => registrationClosed(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]), both("signed-out-visit", (lang) => signedOutVisit(lang, "/dashboard")),
     ...[["market-list", "/market"], ["market-detail", `/market/${LISTED[0].opportunityId}`], ["market-my-opportunities", "/opportunities"], ["market-my-offers", "/offers"]]
       .map(([name, route]) => both(name, (lang) => readOnlyMarket(lang, route))),
     [
@@ -3665,8 +3715,8 @@ const SURFACES = {
     ...["self-code", "declined"].flatMap((stop) => both(`account-category-${stop}`, (lang) => accountCategory(lang, stop))),
     ...["self-iranian", "self-duplicate", "self-elsewhere", "self-confirmed", "self-lost", "request-sent", "request-lost", "open", "company"].flatMap((stop) => both(`account-category-${stop}`, (lang) => accountCategory(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...["empty", "open", "lost"].flatMap((stop) => both(`privacy-requests-${stop}`, (lang) => privacyRequests(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
-    ...["due", "accepted"].flatMap((stop) => both(`account-legal-${stop}`, (lang) => accountLegal(lang, stop))),
-    ...["banner", "empty", "done", "changed", "lost", "partial"].flatMap((stop) => both(`account-legal-${stop}`, (lang) => accountLegal(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
+    ...["due", "accepted", "test-due"].flatMap((stop) => both(`account-legal-${stop}`, (lang) => accountLegal(lang, stop))),
+    ...["banner", "empty", "done", "changed", "lost", "partial", "test-done", "test-accepted"].flatMap((stop) => both(`account-legal-${stop}`, (lang) => accountLegal(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...["text", "unconfirmed", "refused", "replaced", "accepted"].flatMap((stop) => both(`undertaking-${stop}`, (lang) => undertaking(lang, stop))),
     ["undertaking-none-fa", undertaking("fa", "none"), DEEP_WIDTHS],
     ...["open", "code"].flatMap((stop) => ["participant", "organizer"].flatMap((side) => both(`confirm-${side}-${stop}`, (lang) => confirmation(lang, side, stop)))),

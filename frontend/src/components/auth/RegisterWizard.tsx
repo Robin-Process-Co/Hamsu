@@ -6,6 +6,7 @@ import {
   completeRegistrationPassword,
   isAuthIntegrationError,
   readRegistrationContinuation,
+  readTestTexts,
   resendAuthOtp,
   startRegistration,
   type AccountCategory,
@@ -25,6 +26,7 @@ import {
 import { normalizeIranianMobile, toLatinDigits } from "@/lib/validation/iran";
 import { browserIsSecurePasswordContext, SecurePasswordGate } from "@/components/auth/SecurePasswordGate";
 import { LegalLinks } from "@/components/legal/LegalLinks";
+import { TestTexts } from "@/components/legal/TestTexts";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { OtpField } from "@/components/ui/OtpField";
@@ -35,10 +37,11 @@ import { dateFieldLabels } from "@/components/ui/dateFieldLabels";
 import { todayIso } from "@/lib/date/calendar";
 import { formatInteger } from "@/lib/market/decimal";
 import { COMPANY_TYPES, countryOptions, type CompanyType } from "@/lib/countries";
-import { acceptedVersions, publishedDocuments } from "@/lib/legal/documents";
+import { acceptedVersions, NO_LEGAL_DOCUMENTS, publishedDocuments, type LegalDocuments } from "@/lib/legal/documents";
 import { useLegalDocuments } from "@/lib/legal/useLegalDocuments";
 import { companyVerificationNoteKey, legalEntityFieldErrors } from "@/lib/validation/legalEntity";
 import fieldStyles from "@/components/ui/Field.module.css";
+import legalStyles from "@/components/legal/legal.module.css";
 
 type Step =
   | "category"
@@ -84,7 +87,12 @@ export function RegisterWizard() {
   const [ceoLastName, setCeoLastName] = useState("");
   const [ceoNationality, setCeoNationality] = useState("");
   const [termsAccepted, setTermsAccepted] = useState(false);
-  const { documents, state: legalState, testRegistrationOnly, reload: reloadLegal } = useLegalDocuments();
+  const { documents: published, state: legalState, testRegistrationOnly, reload: reloadLegal } = useLegalDocuments();
+  /** Where only test mailboxes register, the address comes first and the server answers with the test texts for it (D-362). */
+  const [testTexts, setTestTexts] = useState<LegalDocuments | null>(null);
+  const [testTextsMissing, setTestTextsMissing] = useState(false);
+  const textsRound = useRef(0);
+  const documents = testRegistrationOnly ? testTexts ?? NO_LEGAL_DOCUMENTS : published;
   /** What was linked beside the box when it was ticked. A text that appears later was not accepted. */
   const [shownVersions, setShownVersions] = useState<ReturnType<typeof acceptedVersions> & { legalLanguage?: "fa" | "en" }>({});
   /** The texts changed after the first step: the person begins again, and the continuation must not lead back to the password. */
@@ -177,6 +185,15 @@ export function RegisterWizard() {
     if (!form.current?.querySelector('[aria-invalid="true"]')) partTitle.current?.focus();
   }, [part]);
 
+  // The address form and the fixed address take turns; the focus follows.
+  const addressLine = useRef<HTMLParagraphElement>(null);
+  const hadTestTexts = useRef(false);
+  useEffect(() => {
+    if (hadTestTexts.current === Boolean(testTexts)) return;
+    hadTestTexts.current = Boolean(testTexts);
+    (testTexts ? addressLine.current : document.getElementById("reg-email"))?.focus();
+  }, [testTexts]);
+
   /** Only the selected category's fields are sent; abandoned category input stays local. */
   const draft: RegistrationDraft | null = useMemo(() => {
     if (!category || !email) return null;
@@ -236,11 +253,55 @@ export function RegisterWizard() {
 
   /** The server records an acceptance only of the texts in force, so the box is empty again. */
   function readTextsAgain() {
-    reloadLegal();
+    setTermsAccepted(false);
+    if (!testRegistrationOnly) reloadLegal();
+    else if (testTexts) {
+      const round = textsRound.current + 1;
+      loadTestTexts(email.trim()).catch(() => { if (round === textsRound.current) dropTestTexts(); });
+    }
+  }
+
+  /** An answer for an address that was changed meanwhile is dropped. */
+  async function loadTestTexts(address: string) {
+    const round = ++textsRound.current;
+    const next = await readTestTexts(address);
+    if (round !== textsRound.current) return;
+    setEmail(address);
+    setTestTexts(next);
+  }
+
+  /** Back to the address. What was typed in the other fields stays; the tick belonged to the texts and goes with them. */
+  function dropTestTexts() {
+    textsRound.current += 1;
+    setTestTexts(null);
     setTermsAccepted(false);
   }
 
+  async function onSubmitAddress(event: FormEvent) {
+    event.preventDefault();
+    clearErrors();
+    const parsed = emailSchema.safeParse(email);
+    if (!parsed.success) {
+      setFieldErrors({ email: t(`auth:${parsed.error.issues[0]?.message ?? "emailInvalid"}`) });
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await loadTestTexts(email.trim());
+    } catch (error) {
+      const code = isAuthIntegrationError(error) ? error.code : null;
+      if (code === "REGISTRATION_TEST_ONLY") setFieldErrors({ email: t("auth:registrationTestOnly") });
+      else if (isAuthIntegrationError(error) && code === "VALIDATION" && (error.field === "email" || error.fieldErrors?.email)) setFieldErrors({ email: t("auth:emailInvalid") });
+      else if (code === "LEGAL_TEXT_NOT_PUBLISHED") setTestTextsMissing(true);
+      else if (code === "RATE_LIMITED" || code === "CHALLENGE_RESTRICTED") setFieldErrors({ email: t("auth:testAddressLimited") });
+      else setFormError(t("common:serviceUnavailable"));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   function clearErrors() {
+    setTestTextsMissing(false);
     setLegalNotice(false);
     setFieldErrors({});
     setFormError(null);
@@ -359,10 +420,14 @@ export function RegisterWizard() {
         readTextsAgain();
         setFieldErrors({ terms: t("auth:legalTextChanged") });
       } else if (isAuthIntegrationError(error) && error.code === "LEGAL_TEXT_NOT_PUBLISHED") {
-        readTextsAgain();
+        if (testRegistrationOnly) {
+          dropTestTexts();
+          setTestTextsMissing(true);
+        } else readTextsAgain();
       } else if (isAuthIntegrationError(error) && error.code === "EMAIL_DELIVERY_FAILED") {
         setEmailDeliveryFailed(true);
       } else if (isAuthIntegrationError(error) && error.code === "REGISTRATION_TEST_ONLY") {
+        dropTestTexts();
         setFieldErrors({ email: t("auth:registrationTestOnly") });
       } else {
         setFormError(t("common:serviceUnavailable"));
@@ -519,7 +584,9 @@ export function RegisterWizard() {
 
   // Nobody is asked to accept a text that cannot be read (OD-124). For a registration that has begun, the server decides at its last step.
   const asksForTerms = step === "category" || step === "origin" || step === "details";
-  const held = asksForTerms && !resolvingContinuation && !publishedDocuments(documents).length;
+  const noTexts = asksForTerms && !resolvingContinuation && !publishedDocuments(documents).length;
+  const asksAddress = noTexts && testRegistrationOnly;
+  const held = noTexts && !testRegistrationOnly;
 
   return (
     <div ref={form} className={fieldStyles.stack}>
@@ -580,7 +647,38 @@ export function RegisterWizard() {
         <Alert tone="info" title={t("auth:registrationClosedTitle")}>{t("auth:registrationClosedBody")}</Alert>
       ) : null}
 
-      {step === "category" && !resolvingContinuation && !held ? (
+      {testTextsMissing ? (
+        <Alert tone="info" title={t("auth:registrationClosedTitle")}>{t("auth:testTextsMissing")}</Alert>
+      ) : null}
+      {asksAddress ? (
+        <form onSubmit={onSubmitAddress} noValidate>
+          <div className={fieldStyles.stack}>
+            <TextField
+              id="reg-email"
+              label={t("auth:email")}
+              type="email"
+              inputMode="email"
+              autoComplete="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+              requiredLabel={requiredLabel}
+              helpText={t("auth:testAddressHelp")}
+              error={fieldErrors.email}
+              isolateLtr
+            />
+            <Button type="submit" block loading={submitting}>{submitting ? t("auth:submitting") : t("common:continue")}</Button>
+          </div>
+        </form>
+      ) : null}
+      {testTexts && asksForTerms ? (
+        <div className={legalStyles.address}>
+          <p ref={addressLine} id="reg-address" tabIndex={-1}>{t("auth:email")}: <bdi dir="ltr">{email}</bdi></p>
+          <Button type="button" variant="tertiary" disabled={submitting} onClick={() => { clearErrors(); dropTestTexts(); }}>{t("auth:changeAddress")}</Button>
+        </div>
+      ) : null}
+
+      {step === "category" && !resolvingContinuation && !noTexts ? (
         <div className={fieldStyles.stack} role="group" aria-labelledby="reg-question">
           <p id="reg-question" className={fieldStyles.question}>
             {t("auth:categoryTitle")}
@@ -613,7 +711,7 @@ export function RegisterWizard() {
         </div>
       ) : null}
 
-      {step === "origin" && !held ? (
+      {step === "origin" && !noTexts ? (
         <div className={fieldStyles.stack} role="group" aria-labelledby="reg-question">
           <p id="reg-question" className={fieldStyles.question}>
             {t("auth:individualOriginTitle")}
@@ -646,7 +744,7 @@ export function RegisterWizard() {
         </div>
       ) : null}
 
-      {step === "details" && !held ? (
+      {step === "details" && !noTexts ? (
         <form onSubmit={onSubmitDetails} noValidate>
           <div className={fieldStyles.stack}>
             {category === "individual" && origin === "iranian" ? (
@@ -716,7 +814,7 @@ export function RegisterWizard() {
             {category === "legal_entity" ? (
               <>
                 <p ref={partTitle} id="reg-part" tabIndex={-1} className={fieldStyles.question}>
-                  {t("auth:partOf", { n: formatInteger(part + 1, clockLocale), total: formatInteger(COMPANY_PARTS.length, clockLocale), title: t(COMPANY_PARTS[part].title) })}
+                  {t("auth:partOf", { n: formatInteger(part + 1, clockLocale), total: formatInteger(COMPANY_PARTS.length, clockLocale), title: t(testTexts && part === COMPANY_PARTS.length - 1 ? "auth:termsSection" : COMPANY_PARTS[part].title) })}
                 </p>
                 {part === 0 ? <div role="group" aria-labelledby="reg-part" className={fieldStyles.stack}>
                   <TextField
@@ -832,7 +930,7 @@ export function RegisterWizard() {
             ) : null}
 
             {category !== "legal_entity" || part === COMPANY_PARTS.length - 1 ? <>
-            <TextField
+            {testTexts ? <TestTexts documents={testTexts} locale={clockLocale} /> : <TextField
               id="reg-email"
               label={t("auth:email")}
               type="email"
@@ -844,17 +942,17 @@ export function RegisterWizard() {
               requiredLabel={requiredLabel}
               error={fieldErrors.email}
               isolateLtr
-            />
+            />}
 
             <CheckboxField
               id="reg-terms"
-              label={t("auth:termsLabel")}
+              label={t(testTexts ? "auth:testTermsLabel" : "auth:termsLabel")}
               checked={termsAccepted}
               onChange={(on) => { setTermsAccepted(on); setShownVersions({ ...acceptedVersions(documents), legalLanguage: clockLocale }); }}
               required
               error={fieldErrors.terms}
             />
-            <LegalLinks documents={documents} />
+            {testTexts ? null : <LegalLinks documents={documents} />}
 
             <Alert tone="info">{t("auth:limitedAccessNote")}</Alert>
             </> : null}
