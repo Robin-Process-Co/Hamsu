@@ -758,6 +758,8 @@ A published, active, or `Closed, allocated` opportunity status does not override
 
 The competition state tells a signed-in viewer whether it may take part (`viewerCanParticipate`) and, when not, why (`viewerParticipationReasons`), as fixed codes about the viewer's own account only: `OWN_COMPETITION` for the organizer of that competition, otherwise the codes of the identity decision that name something the account already knows or can act on. Every restriction, and every code the service does not know, is shown as the single code `RESTRICTED`, which names no cause. Both fields are feedback for the page: every offer command applies the gate again.
 
+Where market and finance steps are open for test accounts only (Decision D-362), competition-service and contract-service refuse every command of a signed-in account that identity does not report as a listed test account at that moment, with `403 SYNTHETIC_ACCOUNT_REQUIRED`, and decide it again for each command. Reads are not affected. The rule is lifted only in an environment named exactly `development` or `production` (`HAMSU_APP_ENV`), where that environment's own gates decide; Stage, a missing name and any other name keep it.
+
 ### 12.2 Representative Change
 
 A proposed representative does not acquire submission authority before verification approval.

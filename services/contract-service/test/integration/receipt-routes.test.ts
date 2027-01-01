@@ -53,6 +53,8 @@ function invoice(liablePartyId: string, status = "issued"): string {
   return invoiceId;
 }
 
+/** The accounts identity reports as listed test accounts. */
+const listed = new Set<string>();
 let app: NestExpressApplication | null = null;
 let base = "";
 async function start(): Promise<void> {
@@ -63,6 +65,7 @@ async function start(): Promise<void> {
       return { userAccountId: name };
     },
     async actingParty(userAccountId) { return parties.get(userAccountId) ?? null; },
+    async acting(userAccountId) { return { partyId: parties.get(userAccountId) ?? null, syntheticTest: listed.has(userAccountId) }; },
   });
   setCsrfSource(async (cookie) => `csrf-${sessionName(cookie)}`);
   setInvoiceReadPort({
@@ -196,6 +199,27 @@ test("receipt routes: closed until the switch is on; the payer sends a receipt o
     const [row] = await query<{ object_key: string; uploader_party_id: string; content_type: string; size_bytes: string }>("SELECT object_key, uploader_party_id, content_type, size_bytes::text FROM payment_receipt");
     assert.deepEqual([row.uploader_party_id, row.content_type, row.size_bytes, stored.get(row.object_key)?.bytes.equals(PDF)], [payer, "application/pdf", String(PDF.length), true]);
     assert.ok(row.object_key.startsWith(`receipts/${own}/${key}-`));
+
+    // D-362: where only test accounts may act, the payer's own upload is refused unless the account is listed now,
+    // and nothing is stored; the payer still reads. Another party learns nothing from the refusal.
+    const environment = process.env.HAMSU_APP_ENV;
+    try {
+      for (const name of ["stage", undefined, "other"]) {
+        if (name === undefined) delete process.env.HAMSU_APP_ENV; else process.env.HAMSU_APP_ENV = name;
+        const refused = await call(receipts(own), { session: "payer", file: PDF, key: randomUUID() });
+        assert.deepEqual([refused.status, refused.body.code], [403, "SYNTHETIC_ACCOUNT_REQUIRED"], String(name));
+        assert.equal((await call(receipts(own), { session: "other", file: PDF, key: randomUUID() })).status, 404);
+        assert.equal((await call(receipts(own), { session: "payer" })).status, 200);
+      }
+      assert.deepEqual([await count("payment_receipt"), stored.size], [1, 1]);
+      process.env.HAMSU_APP_ENV = "stage";
+      listed.add("payer");
+      assert.equal((await call(receipts(own), { session: "payer", file: PDF, key: randomUUID() })).status, 201);
+      listed.delete("payer");
+      assert.equal((await call(receipts(own), { session: "payer", file: PDF, key: randomUUID() })).body.code, "SYNTHETIC_ACCOUNT_REQUIRED");
+    } finally {
+      if (environment === undefined) delete process.env.HAMSU_APP_ENV; else process.env.HAMSU_APP_ENV = environment;
+    }
 
     // A retry answers the first record; the same key with another file is refused and replaces nothing.
     const again = await call(receipts(own), { session: "payer", file: PDF, key, headers: { "x-transaction-reference": "TRX-77" } });
