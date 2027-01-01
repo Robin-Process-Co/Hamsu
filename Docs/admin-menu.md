@@ -501,7 +501,7 @@ Convention for each row:
 | **Route** | `/identity/identity-tests` with the tabs current, ended and open |
 | **Description** | The limited time in which one person's own identity may be checked at the provider on Test/Stage (`kyc-eligibility.md` §14.3). The Super Admin opens it for one account and ends it. |
 | **Roles / permissions** | Singleton Super Admin only. Not a Permission Catalog key; nobody can be granted it. |
-| **Key rules** | The page says that opening asks nothing and switches no provider service on, that each step is asked once, that a lost answer counts as used, and that another try needs a new entry. It shows which steps were asked, never what was answered. While the setting is off it says so, offers no form and can still end an entry. One entry is open at a time. Every step needs a reason and a second question; opening also needs where price and limit are approved. |
+| **Key rules** | The page says that opening asks nothing and switches no provider service on, that each step is asked once, that a lost answer counts as used, and that another try needs a new entry. It shows which steps were asked, never what was answered, with the time of the reading; it reads again when the operator returns and when the entry ends. After an opening with an unknown result it says that an entry is open for this account and leads to it. While the setting is off it says so, offers no form and can still end an entry. One entry is open at a time. Every step needs a reason and a second question; opening also needs where price and limit are approved. |
 | **Status** | **Implementable**; without effect while the server setting is off |
 
 ---

@@ -1996,9 +1996,16 @@ const identityTests = (stop) => async (page) => {
   const fresh = (reason, costApproval) => ({
     id, userAccountId: account, reason, costApproval, current: true, openedBy: operator, openedAt: at(-1), endsAt: at(1), endedBy: null, endedAt: null, endReason: null, asked: [{ step: "mobile_match", at: at(-0.5) }],
   });
-  const opens = ["empty", "open", "opened", "refused", "off", "open-signed-out"].includes(stop);
+  const opens = ["empty", "open", "opened", "refused", "off", "open-signed-out", "open-unknown"].includes(stop);
   let entries = opens ? [] : [fresh("دلیل ساختگی.", "تأیید ساختگی")];
+  const over = { current: false, endedBy: operator, endedAt: at(-1), endReason: "پایان ساختگی." };
+  if (stop === "signed-out") entries.push({ ...entries[0], id: "00000000-0000-4000-8000-0000000009f2", ...over });
+  let ends = null;
   await page.route(/\/api\/identity\/identity-tests(\/|$)/, (r) => {
+    if (r.request().method() === "GET" && stop === "expired") {
+      ends ??= Date.now() + 6000;
+      entries = [{ ...entries[0], endsAt: new Date(ends).toISOString(), current: Date.now() < ends }];
+    }
     if (r.request().method() === "GET") return r.fulfill({ json: { open: !["off", "closed"].includes(stop), maxHours: 24, steps: ["mobile_match", "identity_video", "identity_inquiry"], entries } });
     const body = r.request().postDataJSON();
     const step = new URL(r.request().url()).pathname.split("/identity-tests")[1];
@@ -2007,7 +2014,8 @@ const identityTests = (stop) => async (page) => {
     if (stop === "refused") return r.fulfill({ status: 409, json: { code: "IDENTITY_TEST_NO_SMS" } });
     if (stop === "unknown") return r.fulfill({ status: 504, json: { code: "COMMAND_OUTCOME_UNKNOWN" } });
     if (step === "") entries = [{ ...fresh(body.reason, body.costApproval), asked: [] }];
-    else entries = [{ ...entries[0], current: false, endedBy: operator, endedAt: at(0), endReason: body.reason }];
+    if (stop === "open-unknown") return r.fulfill({ status: 504, json: { code: "COMMAND_OUTCOME_UNKNOWN" } });
+    if (step !== "") entries = [{ ...entries[0], current: false, endedBy: operator, endedAt: at(0), endReason: body.reason }];
     return stop === "changed" ? r.fulfill({ status: 409, json: { code: "IDENTITY_TEST_ENDED" } }) : r.fulfill({ json: entries[0] });
   });
   const main = page.locator("main");
@@ -2039,7 +2047,13 @@ const identityTests = (stop) => async (page) => {
       await recordsHidden(page);
       return check((await panel.locator("textarea").inputValue()) === TYPED, "the typed reason kept");
     }
-    if (stop === "refused") {
+    if (stop === "open-unknown") {
+      // It was recorded although no answer came: the form says so and leads to it, and offers no second opening.
+      await panel.getByText(/برای همین حساب اکنون یک نوبت باز است/).waitFor();
+      check((await panel.locator("textarea").inputValue()) === TYPED && (await button("باز کردن نوبت").count()) === 0, "the typed reason kept, and no second opening");
+      await button("دیدن نوبت جاری").click();
+      await panel.getByText("پرسیده نشده", { exact: true }).first().waitFor();
+    } else if (stop === "refused") {
       await panel.getByText(/به آن پیامک نمی‌فرستد/).waitFor();
       check((await panel.locator("textarea").inputValue()) === TYPED, "the typed reason kept");
     } else {
@@ -2053,6 +2067,20 @@ const identityTests = (stop) => async (page) => {
   await admin(IDENTITY_TEST_PAGE)(page);
   await state("current");
   check((await panel.getByText(/^پرسیده شد، /).count()) === 1 && (await panel.getByText("پرسیده نشده", { exact: true }).count()) === 2, "which step was asked");
+  await panel.getByText(/خوانده شده است/).waitFor();
+  if (stop === "expired") {
+    await state("none");
+    return main.getByText("نوبتی باز نیست.").waitFor();
+  }
+  if (stop === "returned") {
+    entries = [{ ...entries[0], asked: [...entries[0].asked, { step: "identity_video", at: at(0) }] }];
+    await page.waitForFunction(() => {
+      window.dispatchEvent(new Event("focus"));
+      return [...document.querySelectorAll("main li")].filter((item) => item.textContent.includes("پرسیده شد،")).length === 2;
+    }, undefined, { polling: 500 });
+    return;
+  }
+  if (stop === "signed-out") check((await main.locator("details").count()) === 1, "an ended entry to hide");
   if (stop === "running") {
     await main.getByRole("tab", { name: /باز کردن نوبت/ }).click();
     await panel.getByText(/یک نوبت باز است/).waitFor();
@@ -4877,7 +4905,7 @@ const SURFACES = {
     ["test-accounts-not-allowed", testAccountsNotAllowed, DEEP_WIDTHS],
     ["identity-tests", async (page) => { await admin(IDENTITY_TEST_PAGE)(page); await page.locator('[data-identity-test="current"]').waitFor(); }],
     ["identity-tests-ended", identityTestsEnded], ["identity-test-open", identityTests("open")],
-    ...["empty", "opened", "refused", "off", "running", "closed", "question", "ended", "changed", "unknown", "signed-out", "open-signed-out"].map((stop) => [`identity-test-${stop}`, identityTests(stop), DEEP_WIDTHS]),
+    ...["empty", "opened", "refused", "off", "running", "returned", "expired", "open-unknown", "closed", "question", "ended", "changed", "unknown", "signed-out", "open-signed-out"].map((stop) => [`identity-test-${stop}`, identityTests(stop), DEEP_WIDTHS]),
     ["identity-tests-not-allowed", identityTestsNotAllowed, DEEP_WIDTHS],
     ["approval-mode-question", approvalMode("question")],
     ...["sent", "unchanged", "unknown"].map((stop) => [`approval-mode-${stop}`, approvalMode(stop), DEEP_WIDTHS]), ["approval-mode-unread", approvalModeUnread, DEEP_WIDTHS],

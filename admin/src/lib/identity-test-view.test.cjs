@@ -23,6 +23,9 @@ for (const broken of [null, {}, list(null), list([null]), list([], { open: "true
   list([{ ...entry, costApproval: undefined }]), list([{ ...entry, current: undefined }]), list([{ ...entry, endedAt: undefined }]), list([{ ...ended, endedBy: null }]), list([{ ...entry, endReason: "e" }])]) {
   assert.equal(view.parseIdentityTests(broken), null, JSON.stringify(broken));
 }
+assert.equal(view.readIdentityTests(null), null);
+assert.ok(Math.abs(Date.parse(view.readIdentityTests(list([entry])).readAt) - Date.now()) < 60_000, "the time of the reading");
+assert.deepEqual([view.untilNextRead(entry.endsAt, Date.parse(entry.endsAt) - 5000), view.untilNextRead(entry.endsAt, Date.parse(entry.endsAt) + 5000)], [6000, 30_000]);
 assert.deepEqual([entry, { ...entry, current: false }, ended].map((item) => view.testState(item).tone), ["wait", "plain", "plain"]);
 assert.equal(new Set([entry, { ...entry, current: false }, ended].map((item) => view.testState(item).text)).size, 3);
 assert.deepEqual(steps.map((step) => view.askedAt(entry, step)), [at, null, null]);
@@ -30,7 +33,7 @@ assert.equal(new Set([...steps, "other"].map(view.stepName)).size, 4);
 assert.deepEqual([view.hourChoices(24), view.hourChoices(3)], [[1, 2, 4, 8, 12, 24], [1, 2]]);
 assert.deepEqual(Object.keys(view.openProblems("123", " ", "")).sort(), ["account", "cost", "reason"]);
 assert.deepEqual(view.openProblems(` ${entry.userAccountId} `, "c", "r"), {});
-for (const code of ["IDENTITY_TESTS_CLOSED", "IDENTITY_TEST_RUNNING", "IDENTITY_TEST_REFUSED", "IDENTITY_TEST_NO_SMS", "IDENTITY_TEST_ENDED", "IDENTITY_TEST_NOT_FOUND", "ACCOUNT_NOT_ACTIVE", "ACCOUNT_NOT_FOUND", "VALIDATION", "SUPER_ADMIN_ONLY"]) {
+for (const code of ["IDENTITY_TESTS_CLOSED", "IDENTITY_TEST_RUNNING", "IDENTITY_TEST_LIMIT", "IDENTITY_TEST_REFUSED", "IDENTITY_TEST_NO_SMS", "IDENTITY_TEST_ENDED", "IDENTITY_TEST_NOT_FOUND", "ACCOUNT_NOT_ACTIVE", "ACCOUNT_NOT_FOUND", "VALIDATION", "SUPER_ADMIN_ONLY"]) {
   assert.doesNotMatch(view.identityTestError(code, 409), /409/, code);
 }
 assert.match(view.identityTestError("IDENTITY_TEST_NO_SMS", 409), /از ایمیل‌های آزمایشی است، یا .*خالی یا نادرست/, "both causes are named");

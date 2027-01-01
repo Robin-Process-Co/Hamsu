@@ -16,6 +16,8 @@ export type IdentityTest = {
   asked: Array<{ step: string; at: string }>;
 };
 export type IdentityTestList = { open: boolean; maxHours: number; steps: string[]; entries: IdentityTest[] };
+/** With the time of the reading, by the clock of this computer: a step may be asked at any moment after it. */
+export type IdentityTestReading = IdentityTestList & { readAt: string };
 
 /** The server returns no more entries than this, newest first. */
 export const LIST_LIMIT = 50;
@@ -49,6 +51,17 @@ export function parseIdentityTests(body: unknown): IdentityTestList | null {
   return readable ? (list as IdentityTestList) : null;
 }
 
+export function readIdentityTests(body: unknown): IdentityTestReading | null {
+  const list = parseIdentityTests(body);
+  return list && { ...list, readAt: new Date().toISOString() };
+}
+
+/** How long until the page reads again because the open entry ends. If this computer's clock is ahead, the server is not asked without a pause. */
+export function untilNextRead(endsAt: string, now: number): number {
+  const left = Date.parse(endsAt) - now;
+  return left > 0 ? left + 1000 : 30_000;
+}
+
 export function testState(entry: IdentityTest): { text: string; tone: StatusTone } {
   if (entry.endedAt !== null) return { text: "بسته شد", tone: "plain" };
   return entry.current ? { text: "باز است", tone: "wait" } : { text: "مهلت تمام شد", tone: "plain" };
@@ -59,8 +72,9 @@ export const askedAt = (entry: IdentityTest, step: string): string | null => ent
 const ERRORS = new Map<string, string>([
   ["SUPER_ADMIN_ONLY", "این بخش فقط برای مدیر ارشد است."],
   ["IDENTITY_TESTS_CLOSED", "این امکان روی این سرور خاموش است و نوبتی باز نشد."],
-  ["IDENTITY_TEST_RUNNING", "نوبت دیگری باز است و نوبت تازه‌ای باز نشد. ابتدا آن را ببندید یا تا پایان مهلتش صبر کنید."],
+  ["IDENTITY_TEST_RUNNING", "یک نوبت از پیش باز است و نوبت تازه‌ای باز نشد. آن را در «نوبت جاری» ببینید."],
   ["IDENTITY_TEST_REFUSED", "این حساب پذیرفته نشد. یا حساب شخص ایرانی نیست، یا زمانی در فهرست حساب‌های آزمایشی بوده، یا با متن‌های آزمایشی ثبت‌نام کرده است."],
+  ["IDENTITY_TEST_LIMIT", "این حساب در ۳۰ روز گذشته سه نوبت داشته است، استفاده‌شده یا نشده. نوبت تازه‌ای باز نشد."],
   ["IDENTITY_TEST_NO_SMS", "این حساب پذیرفته نشد، چون این سرور به آن پیامک نمی‌فرستد و احراز هویت کامل نمی‌شد. یا ایمیل آن از ایمیل‌های آزمایشی است، یا فهرست ایمیل‌های آزمایشی این سرور خالی یا نادرست است."],
   ["IDENTITY_TEST_ENDED", "این نوبت پیش‌تر پایان یافته است و چیزی عوض نشد."],
   ["IDENTITY_TEST_NOT_FOUND", "این نوبت پیدا نشد و چیزی عوض نشد."],

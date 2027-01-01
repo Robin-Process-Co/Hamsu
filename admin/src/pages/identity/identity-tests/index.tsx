@@ -15,8 +15,8 @@ import { TabPanel, Tabs } from "../../../components/ui/Tabs";
 import { sendAdminCommand, useCommandHold, useKeepsTypedText } from "../../../lib/admin-command";
 import { formatAdminDateTime } from "../../../lib/admin-date";
 import {
-  askedAt, COST_LIMIT, hourChoices, identityTestError, KEPT, LIST_LIMIT, openProblems, parseIdentityTests, stepName, testState,
-  type IdentityTest, type IdentityTestList,
+  askedAt, COST_LIMIT, hourChoices, identityTestError, KEPT, LIST_LIMIT, openProblems, readIdentityTests, stepName, testState, untilNextRead,
+  type IdentityTest, type IdentityTestReading,
 } from "../../../lib/identity-test-view";
 import { REASON_LIMIT, reasonProblem, shortId } from "../../../lib/test-account-view";
 import { useAdminAccess } from "../../../lib/use-admin-access";
@@ -29,6 +29,7 @@ const API = "/api/identity/identity-tests";
 const WORDS = { forbidden: SUPER_ADMIN_ONLY, missing: "فهرست پیدا نشد." };
 const TABS = ["current", "ended", "open"] as const;
 const ONCE = "هر مرحله در یک نوبت فقط یک بار پرسیده می‌شود. پرسشی که پاسخ آن نرسیده هم مصرف‌شده است، چون شاید هزینهٔ آن حساب شود. تلاش دوباره نوبت تازه می‌خواهد.";
+const CODES = "برای تأیید شمارهٔ همراه در هر نوبت حداکثر دو کد پیامکی فرستاده می‌شود و بیرون از نوبت هیچ کدی فرستاده نمی‌شود.";
 const count = (value: number) => value.toLocaleString("fa-IR");
 
 /** What was asked in one entry. It never says what was answered: that is in the case of the person. */
@@ -95,7 +96,7 @@ function End(props: { id: string; onEdited: (edited: boolean) => void; onNotice:
             <div className={records.confirm}>
               <Button variant="ghost" disabled={busy} onClick={() => setAsking(false)}>انصراف</Button>
               <Button variant="danger" disabled={busy} aria-busy={busy}
-                onClick={() => void send("end", { reason: reason.trim() }, "نوبت بسته شد.").then(() => setAsking(false))}>بسته شود</Button>
+                onClick={() => void send("end", { reason: reason.trim() }, "نوبت بسته شد.").then((done) => { setAsking(false); if (done) setReason(""); })}>بسته شود</Button>
             </div>
           </div>
         ) : <div><Button variant="secondary" onClick={ask}>بستن این نوبت</Button></div>}
@@ -105,7 +106,8 @@ function End(props: { id: string; onEdited: (edited: boolean) => void; onNotice:
 }
 
 /** Opens the time for one account. It asks the provider nothing by itself. */
-function Open(props: { maxHours: number; onEdited: (edited: boolean) => void; onSend: () => void; onOpened: () => void; onBehind: () => void }) {
+/** `running`: the entry that is open now, perhaps by a request of this form whose answer was lost. */
+function Open(props: { maxHours: number; running: IdentityTest | null; onShow: () => void; onEdited: (edited: boolean) => void; onSend: () => void; onOpened: () => void; onBehind: () => void }) {
   const choices = hourChoices(props.maxHours);
   const [account, setAccount] = useState("");
   const [hours, setHours] = useState(String(choices.includes(2) ? 2 : choices[0] ?? 1));
@@ -116,6 +118,7 @@ function Open(props: { maxHours: number; onEdited: (edited: boolean) => void; on
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const question = useRef<HTMLParagraphElement>(null);
+  const { running } = props;
   const typed = account !== "" || cost !== "" || reason !== "";
   const { onEdited } = props;
   useKeepsTypedText(typed);
@@ -149,7 +152,7 @@ function Open(props: { maxHours: number; onEdited: (edited: boolean) => void; on
   return (
     <div className={styles.fields}>
       <p>نوبت برای احراز هویت واقعی یک شخص ایرانی با حساب خودش است. اطلاعات هویتی را فقط خود شخص و فقط در بخش کاربری وارد می‌کند.</p>
-      <p>باز کردن نوبت چیزی نمی‌پرسد و هیچ سرویسی را روشن نمی‌کند. رضایت شخص، روشن بودن سرویس‌ها و بررسی کارشناس همچنان لازم است.</p>
+      <p>باز کردن نوبت چیزی نمی‌پرسد و هیچ سرویسی را روشن نمی‌کند. رضایت شخص، روشن بودن سرویس‌ها و بررسی کارشناس همچنان لازم است. {CODES}</p>
       <TextInput label="شناسهٔ حساب" hint="شناسهٔ ۳۶ نویسه‌ای را از صفحهٔ همان کاربر در «کاربران و شرکت‌ها» بردارید." requirement="required" ltr autoComplete="off"
         value={account} error={problems.account} disabled={asking} onChange={(event) => { setAccount(event.target.value); setProblems({}); }} />
       <SelectInput label="مدت" requirement="required" value={hours} disabled={asking} onChange={(event) => setHours(event.target.value)}>
@@ -159,8 +162,15 @@ function Open(props: { maxHours: number; onEdited: (edited: boolean) => void; on
         value={cost} error={problems.cost} disabled={asking} onChange={(event) => { setCost(event.target.value); setProblems({}); }} />
       <TextArea label="دلیل" hint={KEPT} requirement="required" rows={2} maxLength={REASON_LIMIT}
         value={reason} error={problems.reason} disabled={asking} onChange={(event) => { setReason(event.target.value); setProblems({}); }} />
-      {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
-      {asking ? (
+      {error && !running ? <StatusBanner tone="error">{error}</StatusBanner> : null}
+      {running ? (
+        <>
+          <StatusBanner tone="warning">{running.userAccountId === account.trim().toLowerCase()
+            ? "برای همین حساب اکنون یک نوبت باز است. شاید درخواست خودتان آن را باز کرده باشد. دوباره نفرستید و آن را نبندید، مگر آنکه بخواهید احراز هویت متوقف شود."
+            : "اکنون نوبت حساب دیگری باز است. تا پایان آن نوبت تازه‌ای باز نمی‌شود. نوشته‌های شما در همین صفحه می‌ماند."}</StatusBanner>
+          <div><Button variant="primary" onClick={props.onShow}>دیدن نوبت جاری</Button></div>
+        </>
+      ) : asking ? (
         <div role="group" aria-label="باز کردن نوبت">
           <p ref={question} tabIndex={-1} className={styles.question}><strong>نوبت این حساب برای {count(Number(hours))} ساعت باز شود؟</strong> {ONCE}</p>
           <div className={records.confirm}>
@@ -173,7 +183,7 @@ function Open(props: { maxHours: number; onEdited: (edited: boolean) => void; on
   );
 }
 
-function Current(props: { entry: IdentityTest | null; list: IdentityTestList; onEdited: (edited: boolean) => void; onNotice: (notice: Notice | null) => void; reload: () => void }) {
+function Current(props: { entry: IdentityTest | null; list: IdentityTestReading; onEdited: (edited: boolean) => void; onNotice: (notice: Notice | null) => void; reload: () => void }) {
   const signedOut = useCommandHold().phase === "signed_out";
   const { entry, list } = props;
   if (!entry) return <SheetBody><p>{signedOut ? SIGNED_OUT_NOTE : "نوبتی باز نیست."}</p></SheetBody>;
@@ -181,8 +191,9 @@ function Current(props: { entry: IdentityTest | null; list: IdentityTestList; on
     <Beside aside={<End key={entry.id} id={entry.id} onEdited={props.onEdited} onNotice={props.onNotice} reload={props.reload} />}>
       {signedOut ? <SheetBody><p>{SIGNED_OUT_NOTE}</p></SheetBody> : (
         <>
-          <Group title="پرسش‌های این نوبت" note={ONCE}>
+          <Group title="پرسش‌های این نوبت" note={`${ONCE} ${CODES}`}>
             <Asked entry={entry} steps={list.steps} />
+            <p>این وضعیت در {formatAdminDateTime(list.readAt, { seconds: true })} خوانده شده است. شاید پس از آن چیزی پرسیده شده باشد.</p>
             <div><Button variant="secondary" onClick={props.reload}>خواندن وضعیت تازه</Button></div>
           </Group>
           <Group title="شرح نوبت"><Written entry={entry} /></Group>
@@ -212,7 +223,7 @@ function Ended({ entries, steps }: { entries: IdentityTest[]; steps: string[] })
   );
 }
 
-function Lists({ list, reload, onNotice }: { list: IdentityTestList; reload: () => void; onNotice: (notice: Notice | null) => void }) {
+function Lists({ list, reload, onNotice }: { list: IdentityTestReading; reload: () => void; onNotice: (notice: Notice | null) => void }) {
   const [tab, setTab] = usePageTab(TABS, "current");
   const signedOut = useCommandHold().phase === "signed_out";
   const [edited, mark] = useEditedTabs();
@@ -228,6 +239,7 @@ function Lists({ list, reload, onNotice }: { list: IdentityTestList; reload: () 
           <Term label="روی این سرور">{list.open ? "روشن" : "خاموش"}</Term>
           <Term label="نوبت جاری"><span data-identity-test={current ? "current" : "none"}>{current ? <Status tone={testState(current).tone}>{testState(current).text}</Status> : "ندارد"}</span></Term>
           <Term label="مهلت">{current ? formatAdminDateTime(current.endsAt) : null}</Term>
+          <Term label="زمان خواندن">{formatAdminDateTime(list.readAt, { seconds: true })}</Term>
         </Strip>
       )}
       {list.open ? null : (
@@ -249,7 +261,7 @@ function Lists({ list, reload, onNotice }: { list: IdentityTestList; reload: () 
         <TabPanel idBase="identity-tests" id="open" active={tab === "open"}>
           <SheetBody>
             {(list.open && !current) || edited.open ? (
-              <Open maxHours={list.maxHours} onEdited={onOpenEdited} onSend={() => onNotice(null)} onBehind={reload}
+              <Open maxHours={list.maxHours} running={signedOut ? null : current} onShow={() => setTab("current")} onEdited={onOpenEdited} onSend={() => onNotice(null)} onBehind={reload}
                 onOpened={() => { onNotice({ tone: "success", text: "نوبت باز شد. چیزی پرسیده نشده است؛ شخص باید خودش در بخش کاربری ادامه دهد." }); setTab("current"); reload(); }} />
             ) : <p>{list.open ? "یک نوبت باز است. تا پایان آن نوبت دیگری باز نمی‌شود." : "تا وقتی این امکان روی این سرور خاموش است، نوبتی باز نمی‌شود."}</p>}
           </SheetBody>
@@ -259,8 +271,37 @@ function Lists({ list, reload, onNotice }: { list: IdentityTestList; reload: () 
   );
 }
 
+/** Reads again when the operator comes back to the page and when the open entry ends: what it says is true only for a moment. */
+function useFreshReading(data: IdentityTestReading | null, load: () => Promise<boolean>) {
+  const paused = useCommandHold().phase !== "none";
+  const last = useRef(0);
+  const endsAt = data?.entries.find((entry) => entry.current)?.endsAt ?? null;
+  const readAt = data?.readAt ?? null;
+  useEffect(() => {
+    if (paused) return undefined;
+    const onReturn = () => {
+      // Coming back fires both events.
+      if (document.visibilityState === "hidden" || Date.now() - last.current < 1000) return;
+      last.current = Date.now();
+      void load();
+    };
+    window.addEventListener("focus", onReturn);
+    document.addEventListener("visibilitychange", onReturn);
+    return () => {
+      window.removeEventListener("focus", onReturn);
+      document.removeEventListener("visibilitychange", onReturn);
+    };
+  }, [paused, load]);
+  useEffect(() => {
+    if (paused || endsAt === null) return undefined;
+    const timer = window.setTimeout(() => void load(), untilNextRead(endsAt, Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [paused, endsAt, readAt, load]);
+}
+
 function IdentityTests() {
-  const { data, failed, load } = useAdminRead(API, parseIdentityTests, WORDS);
+  const { data, failed, load } = useAdminRead(API, readIdentityTests, WORDS);
+  useFreshReading(data, load);
   const [notice, setNotice] = useState<Notice | null>(null);
   return (
     <div className={styles.stack}>
