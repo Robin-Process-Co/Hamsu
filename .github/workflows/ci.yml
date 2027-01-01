@@ -925,3 +925,5 @@ jobs:
       - run: npm run build -w @hamsu/notification-service
       - name: Independent monitor evaluation (synthetic answers)
         run: node --test infra/scripts/notification-monitor.test.mjs
+      - name: Queue alert by mail, through the compiled sender
+        run: node --test infra/scripts/queue-alert.test.mjs

@@ -65,6 +65,30 @@ is "the login is no administrator" "hamsu []" "$(ctl list_users --no-table-heade
 is "a second run changes nothing" "pass broker: PASS" "$(run)"
 is "the password stayed" "$first" "$(password)"
 
+# The login of the queue alert, on a stage host only. It is tried over the management API, as the alert does.
+api() { curl -s -o "$DIR/api" -w '%{http_code}' -m 20 -u "hamsu-monitor:$1" -H 'content-type: application/json' "${@:3}" "http://$(address):15672/api/$2"; }
+is "elsewhere there is no monitoring login" 0 "$(grep -c MONITOR "$DIR/.env" || true)"
+mkdir -p "$DIR/var"; echo stage >"$DIR/var/deploy-target"
+is "a stage host gets one" "pass broker: PASS" "$(run)"
+watch=$(sed -n 's/^RABBITMQ_MONITOR_PASSWORD=//p' "$DIR/.env")
+is "with a random password of its own" "yes yes" "$([[ "$watch" =~ ^[0-9a-f]{48}$ ]] && echo yes) $([[ "$watch" != "$first" ]] && echo yes)"
+is "the password of the services stayed" "$first" "$(password)"
+is "it may look and nothing else" "hamsu-monitor [monitoring]|hamsu-monitor ^$ ^$ ^$" \
+  "$(ctl list_users --no-table-headers | grep monitor | tr '\t' ' ')|$(ctl list_permissions -p / --no-table-headers | grep monitor | tr '\t' ' ')"
+for _ in $(seq 1 30); do [[ "$(api "$watch" 'queues/%2F?columns=name,messages,consumers')" == 200 ]] && grep -q '"messages"' "$DIR/api" && break; sleep 1; done
+is "it reads the queues with their counts" yes "$(python3 -c 'import json, sys
+q = json.load(open(sys.argv[1])); print("yes" if q and all(type(x["messages"]) is int for x in q) else "no")' "$DIR/api")"
+is "a wrong password does not" 401 "$(api wrong 'queues/%2F')"
+refused() { [[ "$1" =~ ^40[013]$ ]] && echo refused || echo "answer $1"; }
+is "it declares no queue" refused "$(refused "$(api "$watch" queues/%2F/made-by-monitor -X PUT -d '{"durable":true}')")"
+is "it takes no message" refused "$(refused "$(api "$watch" queues/%2F/competition.events/get -X POST -d '{"count":1,"ackmode":"ack_requeue_true","encoding":"auto"}')")"
+is "it empties no queue" refused "$(refused "$(api "$watch" queues/%2F/competition.events/contents -X DELETE)")"
+is "it deletes no queue" refused "$(refused "$(api "$watch" queues/%2F/competition.events -X DELETE)")"
+is "it makes no user" refused "$(refused "$(api "$watch" users/made-by-monitor -X PUT -d '{"password":"x","tags":""}')")"
+is "a second run keeps its password" "pass broker: PASS $watch" "$(run) $(sed -n 's/^RABBITMQ_MONITOR_PASSWORD=//p' "$DIR/.env")"
+sed -i 's/^RABBITMQ_MONITOR_PASSWORD=.*/RABBITMQ_MONITOR_PASSWORD=monitor-changed-by-ci/' "$DIR/.env"
+is "a changed one is taken over" "pass broker: PASS 200" "$(run) $(api monitor-changed-by-ci 'queues/%2F')"
+
 # A release adds a kind of event while the broker runs: its binding is declared without a restart.
 bindings() { ctl list_bindings --no-table-headers source_name destination_name routing_key | tr '\t' ' ' | grep -c "$1" || true; }
 is "the broker has the bindings of the file it booted with" 1 "$(bindings '^hamsu.domain competition.events offer.#$')"

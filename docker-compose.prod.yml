@@ -44,6 +44,11 @@ services:
       NOTIFICATION_RESULT_CONFIRMATION_SMS_ENABLED: "false" # Stage only (D-363)
       TEMPLATE_PUBLICATION_ENABLED: "false" # the stage file opens it
       CONTACT_VERIFICATION_ENABLED: "false" # the stage file switches it on (D-359)
+  # Stage only: it does not start, and it knows nobody.
+  queue-monitor:
+    profiles: ["stage-only"]
+    environment:
+      OPS_ALERT_EMAIL: ""
   audit-service: *two-copies
   config-service: *two-copies
   kong: *two-copies

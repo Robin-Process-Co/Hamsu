@@ -112,6 +112,17 @@ plain, host = ([json.load(open(path))["services"][name]["environment"][key] for 
 assert plain == host
 assert sys.argv[3] != "dev" or set(plain) == {"false", ""}' "$DIR/plain.json" "$DIR/host.json" "$target"
 done
+# The queue alert runs on stage alone, with the image of notification-service and no secret but the mail password.
+{ cat "$DIR/env"; echo OPS_ALERT_EMAIL=ops@example.test; } >"$DIR/changed"; ENV_FILE="$DIR/changed"
+pass "the queue alert exists on stage only" python3 -c '
+import json, sys
+dev, stage, prod = (json.load(open(path))["services"].get("queue-monitor") for path in sys.argv[1:4])
+assert dev is None
+assert stage["environment"]["OPS_ALERT_EMAIL"] == "ops@example.test" and not stage.get("profiles") and not stage.get("ports")
+assert stage["read_only"] and stage["cap_drop"] == ["ALL"]
+assert sorted(v["source"] for v in stage["volumes"] if v["type"] == "volume") == ["hamsu-smtp-secret", "queue-monitor-state"]
+assert prod["environment"]["OPS_ALERT_EMAIL"] == "" and prod["profiles"] == ["stage-only"]' <(render dev) <(render stage) <(render prod)
+ENV_FILE="$DIR/env"
 # The pages of marketplace commands are built for stage only (D-299), whatever the host sets.
 for pair in "dev 0" "stage 1" "prod 0"; do
   read -r target expected <<<"$pair"

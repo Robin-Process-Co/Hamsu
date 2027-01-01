@@ -104,6 +104,18 @@ is "a refused number is not printed" 0 "$(grep -c 0912 "$DIR/out" || true)"
 is "another host gets no test number" "A=b REGISTRATION_TEST_MAILBOXES=old@example.test" "$(register production "" 09120009999)"
 register stage 'box@example.test$(id)' >/dev/null
 is "a refused list is not printed" 0 "$(grep -c example.test "$DIR/out" || true)"
+# Who gets the mails of the queue alert. The lines run here as they stand in the workflow.
+alert=$(sed -n '/# alert:begin/,/# alert:end/p' .github/workflows/deploy-vps.yml)
+is "the workflow has the alert once" 1 "$(grep -c '# alert:begin' .github/workflows/deploy-vps.yml)"
+recipient() { (cd "$DIR"; printf '%s\n' "$1" >var/deploy-target; printf 'A=b\nOPS_ALERT_EMAIL=old@example.test\n' >.env
+  ALERT_EMAIL="$2" bash -euo pipefail -c "$alert" >"$DIR/out" 2>&1 || echo refused; paste -sd' ' .env); }
+is "a stage host gets the recipient" "A=b OPS_ALERT_EMAIL=Ops+1@example.test" "$(recipient stage $'Ops+1@example.test\n')"
+is "without one nobody is left" "A=b OPS_ALERT_EMAIL=" "$(recipient stage "")"
+is "another host keeps its file" "A=b OPS_ALERT_EMAIL=old@example.test" "$(recipient production ops@example.test)"
+for value in no-address 'a@example.test,b@example.test' 'a@example.test$(id)' 'a@example'; do
+  is "anything but one address is refused: $value" "refused A=b OPS_ALERT_EMAIL=old@example.test" "$(recipient stage "$value" | paste -sd' ')"
+  is "and it is not printed" 0 "$(grep -cF -- "$value" "$DIR/out" || true)"
+done
 # The private images. The lines run here as they stand in the workflow, with a stand-in for docker.
 pulls=$(sed -n '/# pulls:begin/,/# pulls:end/p' .github/workflows/deploy-vps.yml)
 is "the workflow has the pulls once" 1 "$(grep -c '# pulls:begin' .github/workflows/deploy-vps.yml)"

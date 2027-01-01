@@ -9,7 +9,7 @@
  * Exit code: 0 fine; 1 something is wrong (a message in a dead-letter queue, a lost queue or
  * consumer, a backlog); 2 the broker or the service could not be read, or the probe itself
  * failed; 3 the report could not be delivered.
- * Not deployed and not scheduled: where it runs, its channel and recipients are open.
+ * On a stage host queue-alert.mjs asks it every five minutes and mails what it finds.
  *
  * A probe on the same host cannot report that host's outage, and nothing here can report that
  * the probe itself stopped: the receiver has to treat a missing report as a failure.
@@ -18,7 +18,7 @@
  * MONITOR_BROKER_URL    base URL of the RabbitMQ management API
  * MONITOR_BROKER_USER, MONITOR_BROKER_PASSWORD_FILE
  *                      a broker login of its own with the `monitoring` tag that may only read;
- *                      never the application's login. No such login exists yet.
+ *                      never the application's login (broker-provision.sh makes it on a stage host).
  * MONITOR_STATE_FILE    remembers the last failures, to report recovery
  * MONITOR_REPORT_URL    optional https receiver of each report (outbound only)
  * MONITOR_REPORT_KEY_FILE  32+ character key that signs each report; without it nothing is sent
