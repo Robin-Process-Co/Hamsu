@@ -1,5 +1,7 @@
 -- The e-mail of N2 (D-336) uses the approved wording of the in-app notice (V27). The payment
--- texts: the withdrawal one is the fixed text of D-179, the confirmation one is a proposal.
+-- texts: the withdrawal one is the fixed text of D-179, whose approval was for the invoice view
+-- and authorizes no external notification, so its e-mail needs the owner's word; the
+-- confirmation one is a proposal.
 -- All drafts: nothing is shown or sent until each is published in the Admin Panel.
 INSERT INTO notification_template (template_key, channel, locale, version, status, subject, body)
 VALUES

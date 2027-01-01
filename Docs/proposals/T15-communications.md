@@ -650,6 +650,16 @@ voided invoice.
 `fee.invoice_settlement_changed` tells the liable party (`trading_party_id`):
 settled, `payment.confirmed` in the application; settled no longer,
 `payment.withdrawn` in the application and by e-mail, with the fixed text of
-D-179. No amount, reason or invoice number. The text of `payment.confirmed` is a
-proposal awaiting the owner. Registering a payment receipt publishes no event, so
+D-179. No amount, reason or invoice number. The D-179 approval was for the invoice
+view and authorizes no external notification: the e-mail needs the owner's approval
+before it is published. The text of `payment.confirmed` is a proposal awaiting the
+owner. Registering a payment receipt publishes no event, so
 nothing can be told about it.
+
+## English drafts of the journey notices
+
+V40 adds `en-US` drafts beside the Persian texts of `confirmation.*` (except the
+code), `invoice.issued` and `payment.*`. They are proposals awaiting the owner,
+except the words of D-179. Delivery is still Persian: no recipient language is
+stored (D-230 item 3).
+
