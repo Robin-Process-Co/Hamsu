@@ -29,6 +29,9 @@ function idsOf(payload: Payload, fields: string[]): string[] {
   return fields.map((f) => payload[f]).filter((v): v is string => typeof v === "string" && UUID_RE.test(v));
 }
 
+/** Labelled only on an explicit mark: an event without the field says nothing either way. */
+const isTest = (payload: Payload): boolean => payload.synthetic_test === true;
+
 /** Events after which a reservation, or a whole opportunity, needs no further answer. */
 const CLOSES: Record<string, string> = {
   "allocation.confirmed": "allocation_id",
@@ -135,7 +138,7 @@ function invoiced(payload: Payload): Notice[] {
     throw new ContractViolation("Invalid marketplace event: invoice_number");
   }
   return [{ template: INVOICE_TEMPLATE, party: partyOf(payload, "liable_party_id"), variables: { number: payload.invoice_number }, channels: ["email"],
-    test: payload.synthetic_test === true }];
+    test: isTest(payload) }];
 }
 
 export const SETTLEMENT_EVENT = "fee.invoice_settlement_changed";
@@ -147,7 +150,8 @@ function settlementChanged(payload: Payload): Notice[] {
   const settled = payload.resulting_status === "settled";
   if (!settled && payload.previous_status !== "settled") return [];
   const party = partyOf(payload, "trading_party_id");
-  return [settled ? { template: "payment.confirmed", party } : { template: "payment.withdrawn", party, channels: ["email"] }];
+  const notice: Notice = settled ? { template: "payment.confirmed", party } : { template: "payment.withdrawn", party, channels: ["email"] };
+  return [{ ...notice, test: isTest(payload) }];
 }
 
 /** The label test texts start with (as the test legal documents), so a test invoice is never read as a real one. */
@@ -167,7 +171,7 @@ const NOTICES: Record<string, (payload: Payload) => Notice[]> = {
   "allocation.confirmation_deadline_extended": extended,
   // N2 (D-336): in the application and by e-mail, without SMS.
   "allocation.established": (p) => bothParties("confirmation.established", p)
-    .map((notice): Notice => ({ ...notice, channels: confirmationEmailNoticesEnabled() ? ["email"] : undefined })),
+    .map((notice): Notice => ({ ...notice, channels: confirmationEmailNoticesEnabled() ? ["email"] : undefined, test: isTest(p) })),
   "allocation.confirmation_suspended": (p) => [{ template: "confirmation.suspended", party: partyOf(p, "organizer_party_id") }],
   // Every release closes the reservation.
   "allocation.released": released,
