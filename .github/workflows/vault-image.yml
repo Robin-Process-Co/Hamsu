@@ -1,0 +1,97 @@
+name: vault-image
+
+# Copies the official Vault image, unchanged, to the PRIVATE GHCR package that releases pull from (D-132).
+# Nothing is built: the copy has the digest of the official image, so every check of that digest holds for it.
+# Credentials: only the job's short-lived GITHUB_TOKEN.
+
+on:
+  push:
+    branches: [main, "security/vault-*"]
+    paths:
+      - .github/workflows/vault-image.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vault-image
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: 2.2.3
+      DIGEST: sha256:e72199e73da8a01306465791ab879b7793136c05c02cac6ed991b6ef3f621820
+      OFFICIAL: docker.io/hashicorp/vault
+      PACKAGE: robin-process-co/hamsu-vault
+    steps:
+      - name: Log in to GHCR with the job token
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "${GH_TOKEN}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Skip when this digest is already published
+        id: existing
+        run: |
+          set -euo pipefail
+          found="$(docker buildx imagetools inspect --raw "ghcr.io/${PACKAGE}:${VERSION}" 2>/dev/null | sha256sum | cut -d' ' -f1)" || found=""
+          # A version never gets another image: a new digest needs a new version.
+          if [[ -n "$found" && "sha256:${found}" != "${DIGEST}" ]]; then
+            echo "FAIL: ${VERSION} is already published with another digest"; exit 1
+          fi
+          if [[ "sha256:${found}" == "${DIGEST}" ]]; then echo "published=true"; else echo "published=false"; fi | tee -a "$GITHUB_OUTPUT"
+
+      - name: Trivy fixable scan of the image about to be copied (strict, fails on any fixable finding)
+        if: steps.existing.outputs.published == 'false'
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: ${{ env.OFFICIAL }}@${{ env.DIGEST }}
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
+
+      - name: The image carries its licence
+        run: |
+          set -euo pipefail
+          docker run --rm --entrypoint sh "${OFFICIAL}@${DIGEST}" -c 'for f in /usr/share/doc/vault/LICENSE*; do test -s "$f" && echo "$f"; done'
+
+      - name: Copy it as it is
+        if: steps.existing.outputs.published == 'false'
+        run: docker buildx imagetools create --prefer-index=false --tag "ghcr.io/${PACKAGE}:${VERSION}" "${OFFICIAL}@${DIGEST}"
+
+      - name: The copy has the same digest
+        run: |
+          set -euo pipefail
+          copy="sha256:$(docker buildx imagetools inspect --raw "ghcr.io/${PACKAGE}:${VERSION}" | sha256sum | cut -d' ' -f1)"
+          echo "copy=${copy}"
+          [[ "${copy}" == "${DIGEST}" ]]
+          docker pull -q "ghcr.io/${PACKAGE}@${DIGEST}"
+          docker image inspect --format '{{join .RepoDigests "\n"}}' "ghcr.io/${PACKAGE}@${DIGEST}" | grep -qx "ghcr.io/${PACKAGE}@${DIGEST}"
+          [[ "$(docker run --rm --entrypoint vault "ghcr.io/${PACKAGE}@${DIGEST}" version)" == "Vault v${VERSION} "* ]]
+
+      - name: Nobody reads it without signing in
+        run: |
+          set -euo pipefail
+          # A public package gives everybody a token that reads it; a private one refuses the token or the image.
+          answer="$(mktemp)"
+          code="$(curl -sS -m 30 -o "$answer" -w '%{http_code}' "https://ghcr.io/token?service=ghcr.io&scope=repository:${PACKAGE}:pull")"
+          echo "token without signing in: ${code}"
+          if [[ "$code" == 200 ]]; then
+            token="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["token"])' "$answer")"
+            code="$(curl -sS -m 30 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer ${token}" \
+              -H 'Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json' \
+              "https://ghcr.io/v2/${PACKAGE}/manifests/${DIGEST}")"
+            echo "image without signing in: ${code}"
+          fi
+          [[ "$code" =~ ^(401|403|404)$ ]]
+
+      - name: Log out of GHCR
+        if: always()
+        run: docker logout ghcr.io

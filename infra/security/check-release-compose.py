@@ -56,6 +56,8 @@ def problems(services: dict, target: str) -> list[str]:
             found.append(f"{name}: HAMSU_APP_ENV is not {expected}")
         if environment(name).get("ADMIN_BOOTSTRAP_DEV_CREDENTIALS") != "false":
             found.append(f"{name}: development sign-in is not switched off")
+    if environment("identity-service").get("HAMSU_APP_ENV") != expected:
+        found.append(f"identity-service: HAMSU_APP_ENV is not {expected}")
     for name in (*APPLICATION, "kong"):
         copies = 2 if target == "prod" and name not in ONE_COPY else 1
         if ((services.get(name, {}).get("deploy") or {}).get("replicas") or 1) != copies:
@@ -65,6 +67,10 @@ def problems(services: dict, target: str) -> list[str]:
             addresses = (environment(name).get(key) or "").split(",")
             if not all(re.match(r"https://(?!localhost|127\.)[^/]", address.strip()) for address in addresses):
                 found.append(f"{name}: {key} is not an HTTPS address")
+    # Pages that send marketplace commands are approved for stage only (D-299).
+    pages = ((services.get("frontend") or {}).get("build") or {}).get("args") or {}
+    if target == "prod" and pages.get("NEXT_PUBLIC_MARKET_PREVIEW") != "0":
+        found.append("frontend: NEXT_PUBLIC_MARKET_PREVIEW is not 0")
     for (name, key), address in INTERNAL.items():
         if environment(name).get(key) != address:
             found.append(f"{name}: {key} is not the internal address of the Admin identity server")
@@ -73,6 +79,8 @@ def problems(services: dict, target: str) -> list[str]:
             found.append(f"{name}: {key} is on without {needed}")
     for name, service in services.items():
         for key, value in environment(name).items():
+            if key == "REGISTRATION_TEST_MAILBOXES":
+                continue  # Addresses, and "test-" or "dev_" is a usual beginning of one.
             if PLACEHOLDER.search(str(value or "")):
                 found.append(f"{name}: {key} holds a published placeholder")
         for part in ("command", "entrypoint"):

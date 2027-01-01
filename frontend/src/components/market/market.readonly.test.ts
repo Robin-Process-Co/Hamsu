@@ -6,6 +6,7 @@ import { marketApi } from "@/lib/market/api";
 import { MARKET_COMMANDS_ENABLED } from "@/lib/market/flag";
 import { marketCommandIdProps, marketCommandStaticProps } from "@/lib/market/pageProps";
 import type { DraftInput, MyOfferRow, OfferInput, Opportunity } from "@/lib/market/types";
+import { MarketNotice } from "./MarketNotice";
 import { OpportunityCard } from "./MarketplaceList";
 import { OfferCard } from "./MyLists";
 
@@ -60,6 +61,13 @@ test("no command leaves the page, not even the session read that would precede i
   } finally {
     globalThis.fetch = original;
   }
+});
+
+test("the pages say that they are for viewing only, not that they are a test environment", () => {
+  const html = renderToStaticMarkup(createElement(MarketNotice));
+  assert.match(html, /market:readOnly\.title/);
+  assert.match(html, /href="\/verification"/);
+  assert.equal(/market:test/.test(html), false);
 });
 
 test("the new-opportunity page and the competition workspace answer 404", async () => {

@@ -1151,9 +1151,9 @@ The capability boundaries below exist in `opportunity-service` as internal Admin
 
 **Decision D-149:** the four keys above are catalogued and independent. The Super Admin holds them without a grant (D-189); any other operator needs an explicit, audited grant (§12.1). Roles are made in the Panel (D-190). **Decision D-150:** an operator who created or edited a draft template version cannot publish that version, even when holding both `catalog:manage` and `catalog:publish`. **Decision D-199** (approved, not implemented) lifts this for the Super Admin and makes it part of the workflow for others (§12.2).
 
-Settled by D-191 and D-192. The names are registered as awaiting or disabled and refused for everyone:
+Settled by D-191 and D-192. The names are registered as awaiting or disabled and refused for everyone, with the one exception of D-362 stated below:
 
-- `opportunity:approve` and `opportunity:reject` stay closed (D-191). One exception, Decision D-362 item 1: on the Iranian Test/Stage server the Super Admin may decide on publishing a submitted opportunity. In `opportunity-service` the two commands are accepted only when `HAMSU_APP_ENV` is exactly `stage` and `STAGE_OPPORTUNITY_REVIEW_ENABLED` is exactly `true` (the service does not start with the setting on anywhere else; nothing in the repository sets it to `true`), only with the `super_admin` realm role in the verified operator token, and only for an opportunity whose submitting account identity reports as a listed synthetic test account acting for its organizer; no answer from identity is a refusal. D-018 stands. Nothing is granted to anyone, and the other uses of `opportunity:approve` (D-255, D-330) are not released.
+- `opportunity:approve` and `opportunity:reject` stay closed (D-191). One exception, Decision D-362 item 1: on the Iranian Test/Stage server the Super Admin may decide on publishing a submitted opportunity. In `opportunity-service` the two commands are accepted only when `HAMSU_APP_ENV` is exactly `stage` and `STAGE_OPPORTUNITY_REVIEW_ENABLED` is exactly `true` (the service does not start with the setting on anywhere else; nothing in the repository sets it to `true`), only with the `super_admin` realm role in the verified operator token, and only for an opportunity whose creating account identity reports as a listed synthetic test account acting for its organizer; no answer from identity is a refusal. D-018 stands. Nothing is granted to anyone, and the other uses of `opportunity:approve` (D-255, D-330) are not released.
 - `offer:invalidate`: disabled for everyone, the Super Admin included, also after registration, until its rules are approved.
 - Participant evidence is separate from organizer-document review. No administrator has access; it would need a policy of its own.
 
@@ -1175,6 +1175,17 @@ Six keys are approved by name. The four `result_confirmation` keys are checked b
 | `result_confirmation:cancel` | Close a case in review without confirmation, disclosure, fee or penalty, and release the winner |
 | `confirmation_disruption:report` | Record a platform or SMS-provider disruption with its interval and evidence |
 | `confirmation_disruption:validate` | Validate a reported disruption. The validator is a different operator from the reporter; with one operator the validation is refused |
+
+### Reports (Decision D-357) — proposed names
+
+Four names are **proposed** and wait for the owner's confirmation with the review of `Docs/proposals/kpi-definitions.md`. They are not active in the services yet: not registered, granted to nobody by seed, migration or default, and stated by no screen. The report reads of `competition-service` and `opportunity-service` accept none of them (`Docs/proposals/report-reads.md`), so every request to those reads is refused until a change of code that follows the recorded owner decision on these names makes a name active.
+
+| Key (proposed) | Allows |
+|---|---|
+| `report_market:view` | Read the figures and the detail records of opportunities, competitions, offers, allocations and established transactions, without identity data |
+| `report_market:export` | Export those records as a file. Not included in the read |
+| `report_finance:view` | Read the figures and the detail records of fees, invoices, payment confirmations, debts and receipts, without identity data, evidence or correction reasons |
+| `report_finance:export` | Export those records as a file. Not included in the read |
 
 No key lets an operator confirm for a party, select a winner or change an amount. `opportunity:approve` also covers the continuation of a paused deadline after identity clearance (D-330) and the resumption of a frozen competition (D-255), when those commands exist. `competition_hold:view` keeps its meaning.
 

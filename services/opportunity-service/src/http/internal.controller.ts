@@ -49,8 +49,9 @@ export class InternalOpportunitiesController {
   @ApiOperation({ summary: "Approve publication (closed everywhere; Stage only by D-362: Super Admin, opportunity:approve, synthetic organizer; D-018, D-020, D-022 guards)" })
   async approve(@Headers() headers: HeaderBag, @Param("id") id: string) {
     const opportunityId = requireUuid(id, "id");
-    const { operatorId } = await authorizeCommand(headers, "opportunity.approve", "sensitive");
-    await requireSyntheticOrganizer(opportunityId);
+    const caller = await authorizeCommand(headers, "opportunity.approve", "sensitive");
+    const { operatorId } = caller;
+    await requireSyntheticOrganizer(opportunityId, "opportunity.approve", caller);
     return approveOpportunity(opportunityId, operatorId, one(headers, "x-request-id") ?? null);
   }
 
@@ -59,8 +60,9 @@ export class InternalOpportunitiesController {
   @ApiOperation({ summary: "Reject with a recorded reason (closed everywhere; Stage only by D-362: Super Admin, opportunity:reject, synthetic organizer; D-019)" })
   async reject(@Headers() headers: HeaderBag, @Param("id") id: string, @Body() body: ReasonDto) {
     const opportunityId = requireUuid(id, "id");
-    const { operatorId } = await authorizeCommand(headers, "opportunity.reject", "sensitive");
-    await requireSyntheticOrganizer(opportunityId);
+    const caller = await authorizeCommand(headers, "opportunity.reject", "sensitive");
+    const { operatorId } = caller;
+    await requireSyntheticOrganizer(opportunityId, "opportunity.reject", caller);
     return rejectOpportunity(opportunityId, operatorId, body.reason.trim(), one(headers, "x-request-id") ?? null);
   }
 

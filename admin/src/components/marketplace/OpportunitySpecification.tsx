@@ -8,6 +8,7 @@ import {
 import { useCommandHold, useKeepsTypedText } from "../../lib/admin-command";
 import { marketFetch, useMarketLoad } from "../../lib/use-market-admin";
 import { Fact, Facts, Openable } from "../ui/Record";
+import { Group, SheetBody, Term, Terms } from "../ui/Sheet";
 import { Status, type StatusTone } from "../ui/Status";
 import styles from "./marketplace.module.css";
 
@@ -69,66 +70,61 @@ export function specificationValue(attribute: SnapshotAttribute): string {
   return String(value);
 }
 
-function Row(props: { label: string; value: string | null | undefined; confidential?: boolean }) {
-  if (!props.value) return null;
-  return <Fact label={props.confidential ? `${props.label} (محرمانه)` : props.label}>{props.value}</Fact>;
-}
-
 /** The specification bound at submission and the delivery terms, as the reviewer must check them. */
 export function SpecificationReview(props: { specification: Specification | null; terms: DeliveryTerms }) {
   const { specification: spec, terms } = props;
   const place = [terms.deliveryCountry, terms.deliveryProvince, terms.deliveryCity].filter(Boolean).join("، ");
   const window = terms.deliveryStart || terms.deliveryEnd ? `${day(terms.deliveryStart) ?? "…"} تا ${day(terms.deliveryEnd) ?? "…"}` : null;
   return (
-    <div className={styles.stack}>
+    <>
       {spec ? (
-        <Facts>
-          <Row label="دسته" value={[...spec.category.path.map((p) => p.labelFa), spec.category.labelFa].join("، ")} />
-          <Row label="محصول" value={spec.product ? `${spec.product.nameFa}${spec.product.grade ? `، گرید ${spec.product.grade}` : ""}` : null} />
-          <Row label="بسته‌بندی" value={spec.packaging?.labelFa} />
-          <Row label="مرجع استاندارد" value={terms.standardReference} />
-          <Row label="تولیدکننده" value={terms.producer} confidential />
-          <Row label="نسخهٔ قالب مشخصات" value={marketNumber(spec.templateVersionNo)} />
-        </Facts>
+        <Group title="کالا">
+          <Terms>
+            <Term label="دسته">{[...spec.category.path.map((p) => p.labelFa), spec.category.labelFa].join("، ")}</Term>
+            <Term label="محصول">{spec.product ? `${spec.product.nameFa}${spec.product.grade ? `، گرید ${spec.product.grade}` : ""}` : null}</Term>
+            <Term label="بسته‌بندی">{spec.packaging?.labelFa}</Term>
+            <Term label="مرجع استاندارد">{terms.standardReference}</Term>
+            <Term label="تولیدکننده" confidential>{terms.producer}</Term>
+            <Term label="نسخهٔ قالب مشخصات">{marketNumber(spec.templateVersionNo)}</Term>
+          </Terms>
+        </Group>
       ) : (
-        <StatusBanner tone="info">این فرصت هنوز برای تأیید ثبت نشده و نسخهٔ قالب به آن متصل نیست.</StatusBanner>
+        <SheetBody><StatusBanner tone="info">این فرصت هنوز برای تأیید ثبت نشده و نسخهٔ قالب به آن متصل نیست.</StatusBanner></SheetBody>
       )}
       {spec && spec.attributes.length > 0 ? (
-        <>
-          <h2 className={styles.sectionTitle}>مشخصات فنی</h2>
-          <Facts>
+        <Group title="مشخصات فنی">
+          <Terms>
             {spec.attributes.map((a) => (
-              <Fact key={a.key} label={a.visibility === "public" ? a.labelFa : `${a.labelFa} (محرمانه)`}>
+              <Term key={a.key} label={a.labelFa} confidential={a.visibility !== "public"}>
                 {specificationValue(a)}{a.unitLabel ? <> <bdi dir="ltr">{a.unitLabel}</bdi></> : null}
-              </Fact>
+              </Term>
             ))}
-          </Facts>
-        </>
+          </Terms>
+        </Group>
       ) : null}
       {spec && spec.participantRequirements.length > 0 ? (
-        <>
-          <h2 className={styles.sectionTitle}>الزامات شرکت‌کننده</h2>
-          <Facts>
+        <Group title="الزامات شرکت‌کننده">
+          <Terms>
             {spec.participantRequirements.map((q) => (
-              <Fact key={q.key} label={q.labelFa}>{q.required ? "اجباری" : "اختیاری"}</Fact>
+              <Term key={q.key} label={q.labelFa}>{q.required ? "اجباری" : "اختیاری"}</Term>
             ))}
-          </Facts>
-        </>
+          </Terms>
+        </Group>
       ) : null}
-      <h2 className={styles.sectionTitle}>شرایط تحویل و تجاری</h2>
-      <Facts>
-        <Row label="نوع تحویل" value={terms.deliveryScope === "domestic" ? "داخلی" : terms.deliveryScope === "international" ? "بین‌المللی" : null} />
-        <Row label="مبنای تحویل" value={spec?.deliveryBasis?.labelFa} />
-        <Row label="محل تحویل" value={place || null} />
-        <Row label="نشانی دقیق تحویل" value={terms.deliveryLocation} confidential />
-        <Row label="بازهٔ تحویل" value={window} />
-        <Row label="تحویل بخشی" value={terms.partialDeliveryAllowed === null ? null : terms.partialDeliveryAllowed ? "مجاز" : "غیرمجاز"} />
-        <Row label="الزامات بازرسی" value={terms.inspectionRequirements} />
-        <Row label="گواهی‌های کیفیت" value={terms.qualityCertificates} />
-        <Row label="شرایط پرداخت بهای کالا" value={terms.goodsPaymentTerms} />
-      </Facts>
-      <p className={styles.muted}>شرایط تحویل و تجاری جنبهٔ اطلاع‌رسانی دارد.</p>
-    </div>
+      <Group title="شرایط تحویل و تجاری" note="شرایط تحویل و تجاری جنبهٔ اطلاع‌رسانی دارد.">
+        <Terms>
+          <Term label="نوع تحویل">{terms.deliveryScope === "domestic" ? "داخلی" : terms.deliveryScope === "international" ? "بین‌المللی" : null}</Term>
+          <Term label="مبنای تحویل">{spec?.deliveryBasis?.labelFa}</Term>
+          <Term label="محل تحویل">{place}</Term>
+          <Term label="بازهٔ تحویل">{window}</Term>
+          <Term label="تحویل بخشی">{terms.partialDeliveryAllowed === null ? null : terms.partialDeliveryAllowed ? "مجاز" : "غیرمجاز"}</Term>
+          <Term label="نشانی دقیق تحویل" confidential wide>{terms.deliveryLocation}</Term>
+          <Term label="الزامات بازرسی" wide>{terms.inspectionRequirements}</Term>
+          <Term label="گواهی‌های کیفیت" wide>{terms.qualityCertificates}</Term>
+          <Term label="شرایط پرداخت بهای کالا" wide>{terms.goodsPaymentTerms}</Term>
+        </Terms>
+      </Group>
+    </>
   );
 }
 

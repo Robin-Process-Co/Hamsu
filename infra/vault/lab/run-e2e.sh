@@ -12,7 +12,7 @@ export VAULT_ADDR="${VAULT_ADDR:-http://127.0.0.1:18200}"
 export VAULT_TOKEN="${VAULT_TOKEN:-lab-root-not-for-prod}"
 SYNTHETIC_PASSWORD='lab-synthetic-smtp-password-not-real'
 ROTATED_PASSWORD='lab-rotated-smtp-password-not-real'
-VAULT_IMAGE='hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4'
+VAULT_IMAGE='hashicorp/vault:2.2.3@sha256:e72199e73da8a01306465791ab879b7793136c05c02cac6ed991b6ef3f621820'
 
 log() {
   # stdout for CI capture; also append evidence file

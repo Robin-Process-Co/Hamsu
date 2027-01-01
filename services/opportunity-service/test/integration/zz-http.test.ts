@@ -313,11 +313,11 @@ test("http internal D-362: approve and reject open on Stage with its setting onl
     const approved = await approve(test1, once);
     assert.equal(approved.status, 200, JSON.stringify(approved.body));
     assert.deepEqual([approved.body.state, approved.body.approvals], [await state(test1), 1]);
-    assert.notEqual(await state(test1), "Pending approval");
+    assert.equal(await state(test1), "Published");
     assert.deepEqual([(await approve(test2, once)).status, (await approve(test2, once)).body.code], [409, "OPERATOR_TOKEN_REPLAYED"]);
     const rejected = await reject(test2, superAdmin("opportunity:reject"));
     assert.equal(rejected.status, 200, JSON.stringify(rejected.body));
-    assert.notEqual(await state(test2), "Pending approval");
+    assert.equal(await state(test2), "Draft");
     assert.deepEqual(
       await query("SELECT opportunity_id, approver_actor_id, decision FROM opportunity_approval ORDER BY decision"),
       [{ opportunity_id: test1, approver_actor_id: "operator-7", decision: "approved" }, { opportunity_id: test2, approver_actor_id: "operator-7", decision: "rejected" }],
@@ -592,6 +592,18 @@ test("http document scan state D-343: a service read for the one listed client o
     setDocumentScanner(undefined);
     for (const [name, value] of saved) {
       if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    }
+  }
+});
+
+test("http reports D-357: the report routes exist and refuse every request while their permission names are only proposed", async () => {
+  await fresh();
+  const BASE = "/internal/marketplace/reports/opportunities";
+  const Q = "from=2026-03-01&to=2026-03-31";
+  for (const path of [`${BASE}?${Q}`, `${BASE}/records?${Q}`, `${BASE}/records?${Q}&export=true`]) {
+    for (const permission of ["report_market:view", "report_market:export", "report_finance:view", "opportunity:review", "*", "super_admin"]) {
+      const refused = await call(path, { headers: admin(permission) });
+      assert.deepEqual([refused.status, refused.body.code], [403, "PERMISSION_KEY_NOT_APPROVED"], `${path} ${permission}`);
     }
   }
 });

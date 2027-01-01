@@ -1,16 +1,30 @@
 import { query } from "../infra/db";
-import { forbidden, notFound, unavailable } from "../infra/errors";
+import { DomainError, forbidden, notFound, unavailable } from "../infra/errors";
 import { identityPort } from "../infra/identity";
 import { stageReviewOpen } from "../infra/stage-review";
 
 /**
  * Decision D-362: on the Test/Stage server the publication decision is released for synthetic data
- * only. Before a decision is recorded, identity is asked about the account that submitted the
- * opportunity, at that moment: it has to be a listed synthetic test account that acts for the
- * organizer party of the opportunity. Everything else is refused, and no answer is refused too:
+ * only. Before a decision is recorded, identity is asked about the account that created the
+ * opportunity (another account of the same party may have submitted it), at that moment: it has to
+ * be a listed synthetic test account that acts for the organizer party of the opportunity. Everything else is refused, and no answer is refused too:
  * a real organizer's opportunity is never approved or rejected through this exception.
  */
-export async function requireSyntheticOrganizer(opportunityId: string): Promise<void> {
+export async function requireSyntheticOrganizer(opportunityId: string, command: string, caller: { operatorId: string; sessionId: string; clientId: string }): Promise<void> {
+  try {
+    await syntheticOrganizer(opportunityId);
+  } catch (err) {
+    // The command was logged as authorized before this check; the refusal is logged too. No party or account.
+    console.log(JSON.stringify({
+      service: process.env.SERVICE_NAME, event: "admin_command_refused", command, opportunityId,
+      code: err instanceof DomainError ? err.code : "ERROR",
+      operatorId: caller.operatorId, sessionId: caller.sessionId, clientId: caller.clientId,
+    }));
+    throw err;
+  }
+}
+
+async function syntheticOrganizer(opportunityId: string): Promise<void> {
   // The command itself is refused before this point whenever the setting is off; asked again so that
   // this check can never be the only thing between a caller and a decision.
   if (!stageReviewOpen()) throw forbidden("PERMISSION_KEY_NOT_APPROVED", "No approved permission exists for this command");

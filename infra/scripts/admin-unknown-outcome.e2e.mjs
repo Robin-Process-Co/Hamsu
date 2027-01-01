@@ -134,7 +134,8 @@ const market = (reads) => ({
   [`POST ${OPP}/approve`]: [[504, { code: "COMMAND_OUTCOME_UNKNOWN" }]],
 });
 await scenario("marketplace: the warning survives a failed read", `/marketplace/opportunities/${ID}`,
-  market([opportunity, [503, { code: "MARKET_COMMAND_UNAVAILABLE" }]]),
+  // With the right to the list, the path of the page leads back to it.
+  { ...market([opportunity, [503, { code: "MARKET_COMMAND_UNAVAILABLE" }]]), "GET /api/auth/me": [[200, { ...ME, permissions: ["opportunity:review"] }]] },
   async (t) => {
     await t.page.getByRole("button", { name: "تأیید انتشار" }).click();
     await t.sees("وضعیت تازه خوانده نشد");

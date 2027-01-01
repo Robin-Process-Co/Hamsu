@@ -42,6 +42,12 @@ const own = (map: Record<string, string>, key: string): string | undefined => (O
 const stageReviewCommand = (command: string): boolean => own(STAGE_REVIEW_KEYS, command) !== undefined;
 
 /**
+ * The report reads (Decision D-357) have no entry above: the names proposed for them
+ * (`report_market:view|export`, `report_finance:view|export`, rbac.md) are not active in the
+ * services yet, so those commands are refused for everyone.
+ */
+
+/**
  * The Admin backend states which permission it verified for the operator. The service
  * accepts the command only when that is the approved key for this command.
  *

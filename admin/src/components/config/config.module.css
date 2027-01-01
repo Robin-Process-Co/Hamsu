@@ -4,7 +4,7 @@
 .page {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--section-gap);
+  gap: var(--space-5);
   min-width: 0;
 }
 
@@ -59,37 +59,83 @@
   transform: scaleX(-1);
 }
 
-.editor {
-  border: var(--border-width) solid var(--action-primary);
-  border-radius: var(--radius-panel);
-  background: var(--surface-default);
-  padding: var(--space-5);
-  margin-block-end: var(--space-5);
-  display: grid;
-  gap: var(--space-4);
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.editor h2 {
-  margin: 0;
-  font: var(--font-panel-title);
-}
-
+/* The editor takes the place of the list, so it fills the open tab. */
 .editor:focus-visible {
   outline: var(--focus-outline-width) solid var(--focus-ring);
-  outline-offset: var(--focus-outline-offset);
+  outline-offset: calc(-1 * var(--focus-outline-width));
+  border-radius: var(--radius-control);
 }
 
-.editorGrid {
+.editorHead {
+  padding: var(--space-4) var(--space-5);
+  border-block-end: var(--border-width) solid var(--border-subtle);
+}
+
+.editorHead h2,
+.question h2 {
+  margin: 0;
+  font: var(--font-panel-title);
+  color: var(--brand-navy);
+}
+
+.editorFoot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding-block-start: var(--space-4);
+  border-block-start: var(--border-width) solid var(--border-subtle);
+}
+
+.fields {
   display: grid;
-  grid-template-columns: minmax(0, 18rem) minmax(0, 1fr);
-  gap: var(--space-4) var(--space-6);
-  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+.short {
+  max-width: 20rem;
+}
+
+/* What stands above a table in the open tab: the choice of a group, the publication of what is ticked, one explanation. */
+.bar,
+.intro,
+.question {
+  margin: 0;
+  padding: var(--space-4) var(--space-5);
+}
+
+.bar {
+  border-block-end: var(--border-width) solid var(--border-subtle);
+}
+
+.intro {
+  font: var(--font-support);
+  color: var(--text-secondary);
+}
+
+.question {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  border-block-end: var(--border-width) solid var(--border-subtle);
+  background: var(--surface-page);
+}
+
+.question p {
+  margin: 0;
+}
+
+.reason {
+  background: var(--surface-page);
+}
+
+.reason form {
+  max-width: 40rem;
 }
 
 .compare {
   margin: 0;
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-4);
   border-radius: var(--radius-control);
   background: var(--surface-subtle);
   display: grid;
@@ -131,7 +177,16 @@
 .rowActions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-2);
+}
+
+.rowActions:empty {
+  display: none;
+}
+
+.rowActions + .rowActions {
+  margin-block-start: var(--space-2);
 }
 
 .note {
@@ -164,12 +219,11 @@
 }
 
 @media (max-width: 720px) {
-  .editor {
-    padding: var(--space-4);
-  }
-
-  .editorGrid {
-    grid-template-columns: minmax(0, 1fr);
+  .editorHead,
+  .bar,
+  .intro,
+  .question {
+    padding-inline: var(--space-4);
   }
 
   .rowActions button {
@@ -194,24 +248,13 @@
   .settings th:nth-child(4) {
     width: 24%;
   }
-}
 
-/* Tiered tariff editor (Decision D-159). */
-.editorWide {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-/* The week and, beside it where there is room, the reason and the change it makes. */
-@media (min-width: 1200px) {
-  .editorWeek {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 20rem);
+  .drafts th:last-child {
+    width: 15rem;
   }
 }
 
-.group {
-  max-width: 20rem;
-}
-
+/* Tiered tariff editor (Decision D-159). */
 .tiers {
   border: var(--border-width) solid var(--border-subtle);
   border-radius: var(--radius-panel);
@@ -229,7 +272,7 @@
 
 .tierRow {
   display: grid;
-  grid-template-columns: 5rem minmax(0, 1fr) minmax(0, 10rem) auto;
+  grid-template-columns: 4rem minmax(0, 1fr) minmax(0, 8rem) auto;
   gap: var(--space-3);
   align-items: end;
 }
@@ -265,7 +308,8 @@
 /* One weekday of the operating hours. On wide screens the labels of the first row head the columns. */
 .dayRow {
   display: grid;
-  grid-template-columns: 5rem minmax(0, 14rem) minmax(0, 8rem) minmax(0, 8rem);
+  /* The state of a day is never cut short; the two times give way first. */
+  grid-template-columns: 4.5rem minmax(11rem, 14rem) minmax(0, 8rem) minmax(0, 8rem);
   gap: var(--space-2) var(--space-3);
   align-items: end;
 }

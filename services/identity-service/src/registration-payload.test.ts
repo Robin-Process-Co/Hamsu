@@ -9,6 +9,7 @@ import { validateSync } from "class-validator";
 import { StartRegistrationDto } from "./dto/registration.dto";
 import { accountCategoryOf, legalEntityColumns, pickRegistrationFields } from "./registration-payload";
 import { isPastIsoDate, toLatinDigits } from "./validation/legal-entity";
+import { countedMailbox } from "./validation/mailbox";
 
 const base = { email: "synthetic@example.test", termsAccepted: true };
 const legal = {
@@ -28,6 +29,22 @@ function errorsOf(body: Record<string, unknown>): string[] {
   const dto = plainToInstance(StartRegistrationDto, body);
   return validateSync(dto, { whitelist: true, forbidNonWhitelisted: true }).map((e) => e.property).sort();
 }
+
+// --- The address, and the form that limits count by (§5.2).
+for (const email of ["a.b+c@example.test", "o'neil@example.test", "box@b\u00fccher.test", "b\u00fccher@example.test"]) assert.deepEqual(errorsOf({ ...legal, email }), [], email);
+for (const email of ['"box"@example.test', '"b\\ox"@example.test', '"b ox"@example.test', "bo\u00adx@example.test", "\uff42ox@example.test"]) {
+  assert.deepEqual(errorsOf({ ...legal, email }), ["email"], email);
+}
+for (const [one, other] of [
+  ["Box@Example.test", " box@example.test "], ["a.b.c@gmail.com", "abc@googlemail.com"], ["a.b+x@gmail.com", "ab+x@gmail.com"],
+  ["box@b\u00fccher.test", "box@xn--bcher-kva.test"],
+]) {
+  assert.ok(countedMailbox(one));
+  assert.deepEqual(countedMailbox(one), countedMailbox(other), one);
+}
+assert.notEqual(countedMailbox("a.b@example.test")?.mailbox, countedMailbox("ab@example.test")?.mailbox, "dots count elsewhere");
+assert.notEqual(countedMailbox("a+x@gmail.com")?.address, countedMailbox("a@gmail.com")?.address);
+assert.equal(countedMailbox("a+x@gmail.com")?.mailbox, "a@gmail.com");
 
 // --- DTO: the structured minimum validates; free text is no longer accepted.
 assert.deepEqual(errorsOf(legal), []);

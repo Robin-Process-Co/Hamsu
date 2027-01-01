@@ -220,7 +220,7 @@ Added 2026-12-21 (TASK 12B), revised 2026-12-28 (§1.1). These patterns apply th
 A page does not stack all its sections under each other (D-292). When a record or management page is longer than about two screens, its related sections become tabs:
 
 - Above or beside the tabs, always in sight: the facts that identify the record, its state, page-level warnings, and the decision or main action. On a phone the decision follows the open tab.
-- Two to six tabs, named for what the reader looks for, with short Persian labels. One level only: a second choice inside a tab is a select (the group of settings) or a line that opens in place, never a second tab row.
+- Two to six tabs, named for what the reader looks for, with short Persian labels. One level only: a second choice inside a tab is a set of visible choices (radio buttons, the group of settings), a select when there are many, or a line that opens in place, never a second tab row. Such a choice is kept in the address too, but it replaces the entry in the history, so Back leaves the tab and does not walk through the choices.
 - A page that is short enough stays whole. A sequence of steps is a wizard with a step indicator, not tabs. A form that opens over a list takes the place of the list until it is saved or cancelled.
 - The browser audit refuses an Admin page over 2,000 px at 1440 px width.
 
@@ -246,6 +246,7 @@ A page has the order: way back (record pages), title, one supporting sentence, p
 |---|---|---|
 | Work list | Filter bar, then the list; the row opens the record | `FilterBar.module.css`, `Records.module.css` |
 | Record | Summary of the facts that identify it, then tabs of sections of label and value; the decision stands beside them | `Tabs`, `Record`, `Facts`, `Fact`, `RecordSection`, `Split` |
+| Record, once redesigned (owner directive of 2026-12-31; the opportunity record, the identity case and the operational configuration so far, final visual acceptance open) | One frame of identifying facts, then the tabs joined to the panel they open, with titled groups of label and value on one line; the decision in a sheet beside them, approval apart from refusal and cancellation | `Strip`, `Folder`, `Tabs`, `Group`, `Terms`, `Term`, `Sheet`, `Beside` |
 | Settings | Summary, tabs, then sections whose fields are no wider than what is typed in them | `Facts`, `Tabs`, `Settings` |
 | Things that open in place | One line per item with its state; the content opens under it | `Openable` |
 

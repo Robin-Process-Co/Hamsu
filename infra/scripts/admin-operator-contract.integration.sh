@@ -8,7 +8,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 image_of() { grep -oE "$1@sha256:[0-9a-f]{64}" "$ROOT/$2" | sort -u | head -1; }
 KEYCLOAK_IMAGE=$(image_of 'ghcr.io/robin-process-co/hamsu-keycloak' docker-compose.dev.yml)
-VAULT_IMAGE=$(image_of 'hashicorp/vault:[0-9.]+' docker-compose.vault.yml)
+VAULT_IMAGE=$(image_of 'ghcr.io/robin-process-co/hamsu-vault:[0-9.]+' docker-compose.vault.yml)
 NODE_IMAGE=$(image_of 'node:26-alpine' infra/docker/node26-runtime/Dockerfile)
 CURL_IMAGE=$(image_of 'curlimages/curl:[0-9.]+' docker-compose.dev.yml)
 P="hamsu-opc-$$"

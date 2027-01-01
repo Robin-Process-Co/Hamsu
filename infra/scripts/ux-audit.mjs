@@ -425,16 +425,53 @@ const scannerUnread = async (page) => {
   await page.getByText("از خواندن قبلی است").waitFor();
   check(await page.getByText("1.5.5").isVisible(), "the last reading kept");
 };
+/** The reason for a refusal is asked for right below its draft; nothing is sent without one. */
+const configurationRefusal = async (page) => {
+  await configurationDrafts(page);
+  const sent = [];
+  await page.route("**/api/config/drafts/*/reject", (r) => { sent.push(r.request().url()); return r.fulfill({ json: {} }); });
+  await page.getByRole("button", { name: "رد", exact: true }).click();
+  await page.waitForFunction(() => document.activeElement?.matches("main form textarea"));
+  await page.getByRole("button", { name: "ثبت رد", exact: true }).click();
+  await page.locator("main form textarea[aria-invalid='true']").waitFor();
+  check(sent.length === 0, "no refusal without a reason");
+};
 /** A version opens in its line and shows who wrote and approved the change. */
 const configurationVersion = async (page) => {
   await configurationTab("versions", "نسخهٔ ۲")(page);
   await page.locator("main summary").first().click();
   await page.locator("main").getByText("تأییدکنندهٔ نمونه").first().waitFor();
 };
+/** The arrow keys choose a group of settings and keep it in the address; Back leaves the tab, not one group after the other. */
+const configurationGroups = async (page) => {
+  await admin("/system/configuration?tab=drafts")(page);
+  await page.getByRole("tab", { name: /^تنظیمات/ }).click();
+  const groups = page.getByRole("group", { name: "گروه تنظیم‌ها" });
+  await groups.getByRole("radio", { checked: true }).focus();
+  await page.keyboard.press("ArrowDown");
+  await page.waitForURL(/group=competition/);
+  await page.keyboard.press("ArrowDown");
+  await page.waitForURL(/group=fees/);
+  check(await groups.getByRole("radio", { name: /^کارمزد/ }).evaluate((el) => el.checked && el === document.activeElement), "the focus on the chosen group");
+  await page.goBack();
+  await page.waitForURL(/tab=drafts/);
+  await page.goForward();
+  await page.waitForURL(/group=fees/);
+  await page.getByText("fees.synthetic_tariff").waitFor();
+};
+/** The tiered tariff beside its comparison: every field whole, and a further tier in its place. */
+const configurationTariff = async (page) => {
+  await admin("/system/configuration?group=fees")(page);
+  await page.getByRole("row", { name: /تعرفهٔ پله‌ای نمونه/ }).getByRole("button", { name: "پیشنهاد مقدار" }).click();
+  await page.getByRole("button", { name: "استفاده از مقدار مستند" }).click();
+  await page.getByRole("button", { name: "افزودن پله" }).click();
+  check((await page.locator("main form fieldset [role=group]").count()) === 4, "four tiers");
+  check(await page.locator("main form fieldset").evaluate((el) => el.scrollWidth <= el.clientWidth), "the tiers to fit their frame");
+};
 /** One setting opened for a change: the editor takes the focus and shows both values. */
 const configurationEditor = async (page) => {
   await admin("/system/configuration")(page);
-  await page.getByLabel("گروه تنظیم‌ها").selectOption("competition");
+  await page.getByRole("group", { name: "گروه تنظیم‌ها" }).getByRole("radio", { name: /^رقابت/ }).click();
   await page.waitForURL(/group=competition/);
   await page.getByRole("button", { name: /^پیشنهاد/ }).first().click();
   await page.waitForFunction(() => document.activeElement?.matches("main form"));
@@ -500,7 +537,7 @@ const unknownElsewhere = async (page) => {
   await send();
   await page.locator('[data-command-hold="review"]').waitFor();
   // Leaving with typed text asks first (D-292): refused, the page and the text stay; accepted, it leaves.
-  const leave = page.locator('main a[href="/marketplace/competitions"]');
+  const leave = page.locator('main a[href="/marketplace/opportunities"]');
   const asked = [];
   page.once("dialog", (d) => { asked.push(d.message()); return d.dismiss(); });
   await leave.click();
@@ -509,7 +546,7 @@ const unknownElsewhere = async (page) => {
   check((await page.getByLabel(/^دلیل/).inputValue()) === TYPED, "the typed text to be kept after staying");
   page.once("dialog", (d) => d.accept());
   await leave.click();
-  await page.waitForURL(/\/marketplace\/competitions$/);
+  await page.waitForURL(/\/marketplace\/opportunities$/);
   const box = page.locator('[data-command-hold="unknown"]');
   await box.getByText("تا وضعیت همان صفحه بررسی نشود، درخواست تازه‌ای ارسال نمی‌شود.").waitFor();
   check((await box.getByRole("button").count()) === 0, "no way to confirm the outcome from another page");
@@ -1810,6 +1847,27 @@ const openDocument = async (page) => {
   await page.getByRole("tabpanel").locator("summary").first().click();
   await page.getByRole("button", { name: "رد سند" }).waitFor();
 };
+/** On a phone one step leads from the top of the record to the decision below it. */
+const opportunityDecision = async (page) => {
+  await admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501")(page);
+  await page.getByRole("button", { name: "رفتن به تصمیم", exact: true }).click();
+  const heading = page.getByRole("heading", { name: "تصمیم دربارهٔ این فرصت" });
+  check(await heading.evaluate((el) => el === document.activeElement && el.getBoundingClientRect().top < window.innerHeight), "the focus and the view on the decision");
+};
+/** A reviewer who may only read is led to no decision. */
+const opportunityReadOnly = async (page) => {
+  await page.route("**/api/marketplace/capabilities", (r) => r.fulfill({ json: { commands: { "opportunity.review": { keyApproved: true, granted: true } } } }));
+  await admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501")(page);
+  await page.getByText("در این وضعیت و با مجوزهای شما، اقدامی در دسترس نیست.").waitFor();
+  check((await page.getByRole("button", { name: "رفتن به تصمیم", exact: true }).count()) === 0, "no step to a decision that is not open");
+};
+/** The same step on an identity case. */
+const kycDecision = async (page) => {
+  await admin("/identity/kyc/cases/00000000-0000-4000-8000-000000000301")(page);
+  await page.getByRole("button", { name: "رفتن به اقدام بازبین", exact: true }).click();
+  const heading = page.getByRole("heading", { name: "اقدام بازبین", exact: true });
+  check(await heading.evaluate((el) => el === document.activeElement && el.getBoundingClientRect().top < window.innerHeight), "the focus and the view on the decision");
+};
 /** The tab is in the address: it opens directly, survives a reload, and the keyboard moves between tabs. */
 const opportunityRecords = async (page) => {
   await admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501?tab=records")(page);
@@ -2266,6 +2324,24 @@ const opportunityPaused = (lang) => async (page) => {
   await page.locator("#opportunity-paused").waitFor();
   const text = await page.locator("main").first().innerText();
   check(!(lang === "fa" ? /ورود به رقابت|رقابت باز است/ : /Enter the competition|The competition is open/).test(text), "no invitation into a paused competition");
+};
+/** No account may act yet: every marketplace page says so first, and no sentence below blames the account or invites it. */
+const marketNotActive = (lang) => async (page) => {
+  const [title, closed, wrong] = lang === "fa"
+    ? ["ثبت هنوز برای هیچ حسابی فعال نیست", "شرکت در رقابت فعلاً ممکن نیست.", /رقابت باز است|وضعیت احراز هویت را ببینید/]
+    : ["Submitting is not active for any account yet", "Taking part is not possible for now.", /The competition is open|See your verification status/];
+  await mainForm(page, lang, `/market/${OPPORTUNITY}`, (pathname) =>
+    pathname === `/api/v1/opportunities/${OPPORTUNITY}` ? listed(1, { opportunityId: OPPORTUNITY })
+      : pathname.endsWith("/documents") ? { items: [] }
+      : pathname === `/api/v1/competitions/${OPPORTUNITY}` ? { ...simulatedCompetition("1"), viewerCanParticipate: false } : null);
+  const said = async () => {
+    await page.locator("main").getByText(title, { exact: true }).waitFor();
+    await page.locator("main").getByText(closed, { exact: true }).waitFor();
+    check(!wrong.test(await page.locator("main").first().innerText()), "no sentence against the notice");
+  };
+  await said();
+  await page.goto(`${page.url()}/compete`, { waitUntil: "load" });
+  await said();
 };
 /** Of two running offers only the one in the paused competition says so. */
 const offersPaused = (lang) => async (page) => {
@@ -3204,12 +3280,12 @@ const notFound = (lang) => async (page) => {
 };
 
 /** The legal texts come from identity-service. Links and registration wait for both; the words here are samples (SIMULATED). */
-const legalTexts = (page, versions) => page.route("**/api/v1/auth/legal-text*", (r) => {
+const legalTexts = (page, versions, testRegistrationOnly = false) => page.route("**/api/v1/auth/legal-text*", (r) => {
   const kind = new URL(r.request().url()).searchParams.get("kind");
   if (versions === null) return r.fulfill({ status: 503, json: { code: "UNAVAILABLE" } });
   const section = (words) => [{ title: words, paragraphs: [words] }];
   const version = versions[kind] ? { version: versions[kind], validFrom: "2026-12-21", sections: { fa: section("متن نمونه"), en: section("Sample text") } } : null;
-  return r.fulfill({ json: { kind, version } });
+  return r.fulfill({ json: { kind, version, testRegistrationOnly } });
 });
 const legalPage = (lang, stop) => async (page) => {
   const prefix = lang === "en" ? "/en" : "";
@@ -3286,6 +3362,29 @@ const legalRestart = (lang) => async (page) => {
   await page.getByText(lang === "fa" ? "ثبت‌نام را از ابتدا انجام دهید" : "register again from the start").waitFor();
   await page.locator("#reg-question").waitFor();
   check(sent === 1 && (await page.locator("#reg-password").count()) === 0, "one request, and no way back to the password step");
+};
+
+/** A test environment (D-362): the notice before anything is typed, and the refusal at the e-mail field with the values kept. SIMULATED. */
+const registrationTestOnly = (lang, stop) => async (page) => {
+  await legalTexts(page, { terms: "1", privacy: "1" }, true);
+  await open(lang === "en" ? "/en/auth/register" : "/auth/register")(page);
+  const notice = page.getByText(lang === "fa" ? "اطلاعات واقعی وارد نکنید" : "Do not enter real information");
+  await page.locator("#reg-question").waitFor();
+  await notice.waitFor();
+  if (stop === "notice") return;
+  let sent = 0;
+  await page.route("**/api/v1/auth/register/start", (r) => {
+    sent += 1;
+    return r.fulfill({ status: 403, json: { code: "REGISTRATION_TEST_ONLY", message: "synthetic" } });
+  });
+  for (const choice of [0, 1]) await page.locator('[role="group"][aria-labelledby="reg-question"]').getByRole("button").nth(choice).click();
+  await page.locator("#reg-nationality").selectOption("DE");
+  await page.locator("#reg-email").fill("synthetic@example.test");
+  await page.locator("#reg-terms").check();
+  await page.locator('form button[type="submit"]').click();
+  await page.locator("#reg-email-error").waitFor();
+  await page.waitForFunction(() => document.activeElement?.id === "reg-email");
+  check(sent === 1 && (await page.locator("#reg-email").inputValue()) === "synthetic@example.test" && (await notice.count()) === 1, "one request, the typed value and the notice kept");
 };
 
 /** Without the texts nobody is asked to accept them: no choice, no form, no request (OD-124). SIMULATED. */
@@ -3418,7 +3517,7 @@ const SURFACES = {
     ["home", "/"], ["register", "/auth/register"], ["recover-password", "/auth/recover/password"],
     ["recover-username", "/auth/recover/username"], ["access-support", "/auth/support"],
   ].flatMap(([name, route]) => both(name, (lang) => open(lang === "en" ? `/en${route === "/" ? "" : route}` : route))).concat(
-    both("not-found", notFound), ["closed", "open", "failed"].flatMap((stop) => both(`legal-${stop}`, (lang) => legalPage(lang, stop))).map(([name, go]) => [name, go, new Set([390])]), ["message", "sent"].flatMap((stop) => both(`register-legal-${stop}`, (lang) => legalChanged(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]), both("register-legal-restart", legalRestart).map(([name, go]) => [name, go, DEEP_WIDTHS]), ["closed", "failed"].flatMap((stop) => both(`register-${stop}`, (lang) => registrationClosed(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]), both("signed-out-visit", (lang) => signedOutVisit(lang, "/dashboard")),
+    both("not-found", notFound), ["closed", "open", "failed"].flatMap((stop) => both(`legal-${stop}`, (lang) => legalPage(lang, stop))).map(([name, go]) => [name, go, new Set([390])]), ["message", "sent"].flatMap((stop) => both(`register-legal-${stop}`, (lang) => legalChanged(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]), ["notice", "refused"].flatMap((stop) => both(`register-test-only-${stop}`, (lang) => registrationTestOnly(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]), both("register-legal-restart", legalRestart).map(([name, go]) => [name, go, DEEP_WIDTHS]), ["closed", "failed"].flatMap((stop) => both(`register-${stop}`, (lang) => registrationClosed(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]), both("signed-out-visit", (lang) => signedOutVisit(lang, "/dashboard")),
     ...[["market-list", "/market"], ["market-detail", `/market/${LISTED[0].opportunityId}`], ["market-my-opportunities", "/opportunities"], ["market-my-offers", "/offers"]]
       .map(([name, route]) => both(name, (lang) => readOnlyMarket(lang, route))),
     [
@@ -3478,6 +3577,7 @@ const SURFACES = {
     ...["alone", "unavailable", "closed", "failed"].flatMap((stop) => both(`counterparty-${stop}`, (lang) => counterparty(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...both("offer-held", (lang) => offerHeld(lang, false)), ...both("competition-rules", workspaceTabs), ...both("competition-paused", competitionPaused), ...both("competition-paused-first", competitionPausedFirst),
     ...both("opportunity-paused", opportunityPaused), ...both("offers-paused", offersPaused),
+    ...both("market-not-active", marketNotActive).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...[
       ["draft-resumed-fa", draftResumed("fa")], ["draft-resumed-en", draftResumed("en")], ["draft-other-account", draftOtherAccount],
       ["draft-signed-out", draftSignedOut], ["offer-revoked", offerRevoked], ["offer-rules-changed-fa", offerRulesChanged("fa")], ["offer-rules-changed-en", offerRulesChanged("en")], ["offer-lost", offerLost], ["offer-lost-recorded", offerLostRecorded],
@@ -3513,6 +3613,7 @@ const SURFACES = {
     ["kyc-case-history", caseHistory],
     ["organization-record", admin("/identity/parties/organizations/00000000-0000-4000-8000-000000000201")],
     ["kyc-queues", admin("/identity/kyc/queues")],
+    ["kyc-case-decision", kycDecision, new Set([390])],
     ["kyc-case", admin("/identity/kyc/cases/00000000-0000-4000-8000-000000000301")],
     ["kyc-case-company", admin("/identity/kyc/cases/00000000-0000-4000-8000-000000000302")],
     ["kyc-queues-approved", queueApproved],
@@ -3531,7 +3632,7 @@ const SURFACES = {
     ["competitions", admin("/marketplace/competitions")], ["competition", competition], ["competition-paused", competitionPausedAdmin],
     ["review-list", admin("/marketplace/result-confirmations")], ["review-list-closed", admin("/marketplace/result-confirmations?tab=closed"), DEEP_WIDTHS], ["review-limit", reviewLimit], ["review-question", reviewCase("question")],
     ...["note", "sent", "overtaken", "hours", "unknown", "locked"].map((stop) => [`review-${stop}`, reviewCase(stop), DEEP_WIDTHS]),
-    ["market-opportunity", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501")], ["market-opportunity-document", openDocument],
+    ["market-opportunity", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501")], ["market-opportunity-document", openDocument], ["market-opportunity-decision", opportunityDecision, new Set([390])], ["market-opportunity-read-only", opportunityReadOnly, new Set([390])],
     ["market-opportunity-terms", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501?tab=terms")], ["market-opportunity-records", opportunityRecords],
     ["market-opportunity-cancelled", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000509")], ["catalog-template-editor", templateEditor],
     ["catalog", admin("/marketplace/catalog")], ["catalog-units", catalogEntry], ["catalog-audit", catalogTab("سوابق تغییر")], ["catalog-duplicates", catalogDuplicates],
@@ -3546,7 +3647,8 @@ const SURFACES = {
     ["command-unknown-market", unknownOutcome(MARKET_FORM, (_s, _json, r) => r.abort()), DEEP_WIDTHS],
     ["command-unknown-kyc", unknownOutcome(KYC_FORM, (_s, json) => json(504, { code: "COMMAND_OUTCOME_UNKNOWN" })), DEEP_WIDTHS],
     ["command-unknown-elsewhere", unknownElsewhere, DEEP_WIDTHS], ["command-operator-refused", operatorRefused, DEEP_WIDTHS], ["command-not-sent", notSent, DEEP_WIDTHS],
-    ["configuration", admin("/system/configuration")], ["configuration-drafts", configurationDrafts], ["configuration-editor", configurationEditor],
+    ["configuration", admin("/system/configuration")], ["configuration-drafts", configurationDrafts], ["configuration-refusal", configurationRefusal, DEEP_WIDTHS], ["configuration-editor", configurationEditor],
+    ["configuration-groups", configurationGroups, DEEP_WIDTHS], ["configuration-tariff", configurationTariff, new Set([390, 768, 1280, 1440])],
     ["configuration-versions", configurationVersion], ["configuration-audit", configurationTab("audit", "انتشار نسخه")], ["configuration-sync", configurationTab("sync", "همگام‌سازی")],
     ["configuration-publication-unknown", publicationUnknown, DEEP_WIDTHS],
     ["configuration-hours-refused", weeklyHours("refused")], ["configuration-hours-filled", weeklyHours("filled")],
