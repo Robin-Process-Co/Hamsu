@@ -57,6 +57,10 @@ for pair in sys.argv[2:]:
     service, name = pair.split(":"); assert c["services"][service]["environment"][name] == "false", name
     c["services"][service]["environment"][name] = "true"
 print(json.dumps(c))' "$DIR/stage.json" "$@" | python3 infra/security/check-release-compose.py stage; }
+unnamed() { python3 -c '
+import json, sys
+c = json.load(open(sys.argv[1])); del c["services"]["identity-service"]["environment"]["HAMSU_APP_ENV"]; print(json.dumps(c))' "$DIR/$1.json" | python3 infra/security/check-release-compose.py "$1"; }
+refused "an identity-service that does not know it is on stage" "identity-service: HAMSU_APP_ENV is not stage" unnamed stage
 RECORD=contract-service:ALLOCATION_RECORD_CONSUMER_ENABLED
 for switch in competition-service:RESULT_CONFIRMATION_ENABLED contract-service:COUNTERPARTY_READ_ENABLED; do
   refused "$switch without the record of the allocation" "${switch#*:} is on without ALLOCATION_RECORD_CONSUMER_ENABLED" switched_on "$switch"

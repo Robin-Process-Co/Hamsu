@@ -64,7 +64,7 @@ NestJS `identity-service` exposes Swagger UI / OpenAPI 3 at `/docs` per `archite
 
 | Draft operation id | Implemented path (MVP) | Notes |
 |---|---|---|
-| `registration.start` | `POST /api/v1/auth/register/start` | Canonical; legacy `/api/v1/registration/start` still aliased |
+| `registration.start` | `POST /api/v1/auth/register/start` | Canonical; legacy `/api/v1/registration/start` still aliased. On Test/Stage 403 `REGISTRATION_TEST_ONLY` for an address that is no test mailbox (D-362) |
 | `registration.verifyEmailOtp` | `POST /api/v1/auth/register/verify-email-otp` | Purpose `registration_email_otp` |
 | `registration.setPassword` | `POST /api/v1/auth/register/set-password` | Provisions Keycloak user; returns tokens when IdP configured (D-126) |
 | `auth.loginStart` | `POST /api/v1/auth/login/start` | |

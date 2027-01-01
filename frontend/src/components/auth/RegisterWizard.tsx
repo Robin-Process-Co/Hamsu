@@ -362,6 +362,8 @@ export function RegisterWizard() {
         readTextsAgain();
       } else if (isAuthIntegrationError(error) && error.code === "EMAIL_DELIVERY_FAILED") {
         setEmailDeliveryFailed(true);
+      } else if (isAuthIntegrationError(error) && error.code === "REGISTRATION_TEST_ONLY") {
+        setFormError(t("auth:registrationTestOnly"));
       } else {
         setFormError(t("common:serviceUnavailable"));
       }
