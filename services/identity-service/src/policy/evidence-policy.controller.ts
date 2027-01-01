@@ -61,7 +61,7 @@ class RetireDto extends VersionDto {
 
 /** Whoever may prepare or approve may read; the Admin backend states the key that it checked. */
 const authorizeRead = (req: Request) => authorizeKeyedCommand(
-  req.headers, headerValue(req.headers, "x-admin-permission") === "kyc:evidence-policy:approve" ? "evidence_policy.approve" : "evidence_policy.prepare", "read");
+  req.headers, headerValue(req.headers, "x-admin-permission") === "kyc:evidence_policy:approve" ? "evidence_policy.approve" : "evidence_policy.prepare", "read");
 
 /** Internal routes for the Admin backend, which checked the operator's permission. Not routed by the gateway. */
 @ApiTags("identity-evidence-policy")
@@ -72,14 +72,14 @@ const authorizeRead = (req: Request) => authorizeKeyedCommand(
 @Controller("internal/identity/evidence-policies")
 export class EvidencePolicyController {
   @Get()
-  @ApiOperation({ summary: "Every version of the evidence policy, newest first", description: "kyc:evidence-policy:prepare or kyc:evidence-policy:approve." })
+  @ApiOperation({ summary: "Every version of the evidence policy, newest first", description: "kyc:evidence_policy:prepare or kyc:evidence_policy:approve." })
   async list(@Req() req: Request) {
     const { operatorId } = await authorizeRead(req);
     return evidencePolicies(operatorId);
   }
 
   @Get(":version")
-  @ApiOperation({ summary: "One version with its rules", description: "kyc:evidence-policy:prepare or kyc:evidence-policy:approve." })
+  @ApiOperation({ summary: "One version with its rules", description: "kyc:evidence_policy:prepare or kyc:evidence_policy:approve." })
   @ApiNotFoundResponse({ type: IdentityErrorBodyDto })
   async one(@Req() req: Request, @Param() input: VersionDto) {
     const { operatorId } = await authorizeRead(req);
@@ -90,7 +90,7 @@ export class EvidencePolicyController {
   @HttpCode(200)
   @ApiOperation({
     summary: "Record the next version as a draft",
-    description: "kyc:evidence-policy:prepare. A version is never edited; a correction is the next version. 409 EVIDENCE_POLICY_CHANGED: a newer version exists.",
+    description: "kyc:evidence_policy:prepare. A version is never edited; a correction is the next version. 409 EVIDENCE_POLICY_CHANGED: a newer version exists.",
   })
   @ApiOkResponse({ description: "{ version, status }" })
   @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
@@ -105,7 +105,7 @@ export class EvidencePolicyController {
   @ApiOperation({
     summary: "Put the newest draft in force",
     description:
-      "kyc:evidence-policy:approve. Ends the version before it in the same step. Opens no review and approves nobody. 409: SECOND_PERSON_REQUIRED for the person who prepared it, " +
+      "kyc:evidence_policy:approve. Ends the version before it in the same step. Opens no review and approves nobody. 409: SECOND_PERSON_REQUIRED for the person who prepared it, " +
       "except the Super Admin while the approval mode of evidence_policy is one (D-356), EVIDENCE_POLICY_NOT_OPEN, EVIDENCE_POLICY_CHANGED.",
   })
   @ApiOkResponse({ description: "{ version, status }" })
@@ -120,7 +120,7 @@ export class EvidencePolicyController {
   @HttpCode(200)
   @ApiOperation({
     summary: "End the version in force without another one",
-    description: "kyc:evidence-policy:approve. No further foreign evidence is accepted; what was verified stays. 409 EVIDENCE_POLICY_NOT_IN_FORCE.",
+    description: "kyc:evidence_policy:approve. No further foreign evidence is accepted; what was verified stays. 409 EVIDENCE_POLICY_NOT_IN_FORCE.",
   })
   @ApiOkResponse({ description: "{ version, status }" })
   @ApiNotFoundResponse({ type: IdentityErrorBodyDto })

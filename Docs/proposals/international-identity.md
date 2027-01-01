@@ -151,7 +151,7 @@ For foreign cases D-209 uses the existing view and decide keys. The keys propose
 | Open a document image | None | No route shows documents | `kyc:document:view`, each view audited |
 | Propose a resolution | None | – | `identity:resolution:propose` |
 | Decide a resolution | None | – | `identity:resolution:decide`, never the same person |
-| Prepare, approve an evidence policy | `kyc:evidence-policy:prepare`, `kyc:evidence-policy:approve` | Approved (D-318, D-356), `rbac.md` §15 | None |
+| Prepare, approve an evidence policy | `kyc:evidence_policy:prepare`, `kyc:evidence_policy:approve` | Approved (D-318, D-356), `rbac.md` §15 | None |
 
 The names in the last column are suggestions and not in the catalog. With one operator no resolution can be decided. A policy version can: the Super Admin may prepare and approve it alone unless the approval mode asks for two people (D-356).
 

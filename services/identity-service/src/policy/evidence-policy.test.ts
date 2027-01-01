@@ -128,7 +128,7 @@ async function overHttp() {
   const app = await NestFactory.create(OnlyEvidencePolicy, { logger: false });
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true, transformOptions: { enableImplicitConversion: true } }));
   await app.listen(0, "127.0.0.1");
-  const [PREPARE, APPROVE] = ["kyc:evidence-policy:prepare", "kyc:evidence-policy:approve"];
+  const [PREPARE, APPROVE] = ["kyc:evidence_policy:prepare", "kyc:evidence_policy:approve"];
   try {
     const url = `${await app.getUrl()}/internal/identity/evidence-policies`;
     const send = async (key: string, path: string, body?: unknown, superAdmin = false) => {

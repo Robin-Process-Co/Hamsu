@@ -57,9 +57,9 @@ export const LEGAL_TEXT_MANAGE = "legal_text:manage";
 /** Publish or return a submitted draft that others wrote. */
 export const LEGAL_TEXT_PUBLISH = "legal_text:publish";
 /** Prepare versions of the evidence policy for foreign persons and companies, and read them. */
-export const EVIDENCE_POLICY_PREPARE = "kyc:evidence-policy:prepare";
+export const EVIDENCE_POLICY_PREPARE = "kyc:evidence_policy:prepare";
 /** Approve or end such a version, and read them. */
-export const EVIDENCE_POLICY_APPROVE = "kyc:evidence-policy:approve";
+export const EVIDENCE_POLICY_APPROVE = "kyc:evidence_policy:approve";
 
 /**
  * TASK 15 communications and support keys (D-173). The permissions page grants them only where

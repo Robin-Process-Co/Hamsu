@@ -26,8 +26,8 @@ const COMMAND_KEYS = {
   "legal_text.read": "legal_text:view",
   "legal_text.write": "legal_text:manage",
   "legal_text.publish": "legal_text:publish",
-  "evidence_policy.prepare": "kyc:evidence-policy:prepare",
-  "evidence_policy.approve": "kyc:evidence-policy:approve",
+  "evidence_policy.prepare": "kyc:evidence_policy:prepare",
+  "evidence_policy.approve": "kyc:evidence_policy:approve",
 } as const;
 export type KeyedCommand = keyof typeof COMMAND_KEYS;
 

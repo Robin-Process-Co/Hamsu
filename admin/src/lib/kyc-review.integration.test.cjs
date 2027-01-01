@@ -642,13 +642,13 @@ async function run() {
     }
     assert.equal(identityCalls.length, 0);
     assert.deepEqual((await send(saSession, "GET")).body, { newest: 0, inForce: null, versions: [], mayPrepare: true, mayApprove: true, approvesAlone: true });
-    assert.equal(identityCalls.at(-1).init.headers["x-admin-permission"], "kyc:evidence-policy:prepare");
+    assert.equal(identityCalls.at(-1).init.headers["x-admin-permission"], "kyc:evidence_policy:prepare");
     await send(saSession, "GET", ["3"]);
     assert.ok(identityCalls.at(-1).url.endsWith("/internal/identity/evidence-policies/3"));
     identityReply = { status: 409, body: { code: "SECOND_PERSON_REQUIRED" } };
     const own = await send(saSession, "POST", ["approve"], { version: 3, approvalReference: "a", operatorId: "forged" });
     assert.deepEqual([own.statusCode, own.body], [409, { code: "SECOND_PERSON_REQUIRED" }]);
-    assert.equal(identityCalls.at(-1).init.headers["x-admin-permission"], "kyc:evidence-policy:approve");
+    assert.equal(identityCalls.at(-1).init.headers["x-admin-permission"], "kyc:evidence_policy:approve");
     assert.deepEqual(JSON.parse(identityCalls.at(-1).init.body), { version: 3, approvalReference: "a" });
     assert.equal(await adminAuditCount("admin.evidence_policy.approve", "failure"), 1);
   }
