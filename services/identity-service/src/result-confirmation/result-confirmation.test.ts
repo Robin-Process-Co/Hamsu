@@ -12,6 +12,7 @@ import { OTP_ACCOUNT_MAX_SENDS_PER_DAY, OTP_ACCOUNT_MAX_SENDS_PER_HOUR } from ".
 import { closePool, resetIdentitySchemaForTests } from "../otp/otp-test-harness";
 import { ParticipationContextService } from "../participation/participation-context.service";
 import { createParty } from "../participation/trading-party";
+import { TEST_CODES_PER_CONFIRMATION, TEST_CODES_PER_DAY, testNumber } from "./test-number";
 import {
   ResultConfirmationService, setConfirmationCodeSender, type CodeSent, type Confirmation, type ConfirmationCodeSender,
 } from "./result-confirmation.service";
@@ -98,6 +99,8 @@ const other = (right: string) => (right === "123456" ? "654321" : "123456");
 async function run() {
   if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required for result-confirmation.test.ts");
   await resetIdentitySchemaForTests();
+  // The rules of a real transaction; those of Stage have a part of their own at the end.
+  process.env.HAMSU_APP_ENV = "development";
   const sent: Array<Parameters<ConfirmationCodeSender>[0]> = [];
   const answering = (outcome: OtpSendOutcome): ConfirmationCodeSender => async (m) => { sent.push(m); return outcome; };
   const ask = async (input: Confirmation, outcome = "accepted"): Promise<CodeSent & { code: string }> => {
@@ -302,7 +305,74 @@ async function run() {
   await assert.rejects(() => query(`UPDATE result_confirmation_evidence SET verified_at = NOW()`), /permanent/);
   assert.equal(await count(`auth_challenge WHERE subject_id IS NULL OR purpose <> '${RESULT_CONFIRMATION_PURPOSE}'`), 0);
 
+  // ---- Stage (D-362): one number of the test for everybody, listed test accounts only ----
+  const ONE = "+989120009999"; // synthetic
+  for (const [env, expected] of [
+    [{ HAMSU_APP_ENV: "stage", RESULT_CONFIRMATION_TEST_MOBILE: ONE }, ONE], [{ HAMSU_APP_ENV: "stage", RESULT_CONFIRMATION_TEST_MOBILE: "09120009999" }, ONE],
+    [{ HAMSU_APP_ENV: "stage" }, null], [{ HAMSU_APP_ENV: "stage", RESULT_CONFIRMATION_TEST_MOBILE: "" }, null],
+    ...[`${ONE} `, `${ONE},${ONE}`, "+98912000999", "9120009999", "+14155550100", "۰۹۱۲۰۰۰۹۹۹۹", `${ONE}\n`].map((wrong) =>
+      [{ HAMSU_APP_ENV: "stage", RESULT_CONFIRMATION_TEST_MOBILE: wrong }, null] as const),
+    ...[undefined, "production", "development", "staging"].map((name) =>
+      [{ HAMSU_APP_ENV: name, RESULT_CONFIRMATION_TEST_MOBILE: ONE }, null] as const),
+  ] as const) assert.equal(testNumber(env), expected, JSON.stringify(env));
+
+  await query(`UPDATE auth_challenge SET created_at = created_at - INTERVAL '2 days'`);
+  Object.assign(process.env, { HAMSU_APP_ENV: "stage", SYNTHETIC_PARTICIPATION_ENABLED: "true" });
+  const tester = async () => {
+    const id = await account("iranian_individual");
+    await query(`UPDATE mobile_contact SET access_verified_at = NULL WHERE user_account_id = $1`, [id]);
+    const made = await withTransaction((c) => c.query<{ id: string }>(`INSERT INTO trading_party (party_type) VALUES ('natural_person') RETURNING trading_party_id AS id`));
+    await query(`UPDATE user_account SET trading_party_id = $2 WHERE user_account_id = $1`, [id, made.rows[0].id]);
+    await query(
+      `INSERT INTO synthetic_test_account (user_account_id, reason, added_by, added_at, ends_at, test_verified_at, test_verified_by, test_verify_reason)
+       VALUES ($1,'Synthetic','operator',NOW(),NOW() + INTERVAL '1 day',NOW(),'operator','Synthetic')`, [id]);
+    return { accountId: id, partyId: made.rows[0].id };
+  };
+  const [organizer, buyer] = [await tester(), await tester()];
+  const before = sent.length;
+  const first = winner({ ...organizer, role: "organizer" });
+  assert.equal(await code(service.sendCode(first)), "SMS_NOT_AVAILABLE", "without the number nothing is sent");
+  process.env.RESULT_CONFIRMATION_TEST_MOBILE = ONE;
+  assert.equal(await code(service.sendCode(winner())), "SYNTHETIC_ACCOUNT_REQUIRED", "a verified account that is not listed");
+  assert.equal(await code(service.sendCode({ ...first, accountId: buyer.accountId })), "NOT_ACTING_FOR_PARTY");
+  assert.equal(sent.length, before);
+
+  // The organizer, then the winner: two codes, both to the one number, and the number stands in no record.
+  const askedFirst = await ask(first);
+  const second = winner(buyer);
+  const askedSecond = await ask(second);
+  assert.deepEqual(sent.slice(before).map((m) => m.mobileE164), [ONE, ONE]);
+  assert.ok((await check(first, askedFirst, askedFirst.code)).evidence_id);
+  assert.equal(await code(check(second, askedSecond, other(askedSecond.code))), "CODE_INVALID");
+  assert.ok((await check(second, askedSecond, askedSecond.code)).evidence_id);
+  assert.equal(await count(`result_confirmation_request WHERE mobile_e164 = '${ONE}'`), 0);
+  assert.equal(await count(`auth_challenge a WHERE a::text LIKE '%9120009999%'`), 0);
+
+  // Two are used. One confirmation has its own limit, and a try that sent nothing counts as well.
+  const third = winner(buyer);
+  setConfirmationCodeSender(answering("unavailable"));
+  assert.equal(await code(service.sendCode(third)), "SMS_NOT_SENT");
+  setConfirmationCodeSender(answering("accepted"));
+  for (let i = 1; i < TEST_CODES_PER_CONFIRMATION; i += 1) { await pass(); await ask(third); }
+  await pass();
+  assert.equal(await code(service.sendCode(third)), "CODE_SEND_LIMIT");
+  // One is left for all accounts: of two at once, one gets it.
+  assert.equal(await count(`auth_challenge WHERE created_at > NOW() - INTERVAL '24 hours'`), TEST_CODES_PER_DAY - 1);
+  const atOnce = await Promise.all([organizer, buyer].map((who) => code(service.sendCode(winner(who)))));
+  assert.deepEqual(atOnce.sort(), ["CODE_SEND_LIMIT", "ok"]);
+  assert.equal(await code(service.sendCode(winner(organizer))), "CODE_SEND_LIMIT");
+
+  // The end of the listing and the switch end it at once.
+  await pass("2 days");
+  await query(`UPDATE synthetic_test_account SET ended_at = NOW(), ended_by = 'operator', end_reason = 'Synthetic' WHERE user_account_id = $1`, [buyer.accountId]);
+  assert.equal(await code(service.sendCode(winner(buyer))), "SYNTHETIC_ACCOUNT_REQUIRED");
+  process.env.SYNTHETIC_PARTICIPATION_ENABLED = "false";
+  assert.equal(await code(service.sendCode(winner(organizer))), "SYNTHETIC_ACCOUNT_REQUIRED");
+  process.env.SYNTHETIC_PARTICIPATION_ENABLED = "true";
+  // The real sender is off by its own switch.
   setConfirmationCodeSender(null);
+  assert.equal(await code(service.sendCode(winner(organizer))), "SMS_NOT_AVAILABLE");
+
   await closePool();
   console.log("result-confirmation.test.ts: ok");
 }

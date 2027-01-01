@@ -258,6 +258,13 @@ A party may be joined later, so the final party of an id can change. A consumer 
 | Codes per confirmation | 5 an hour, 10 in 24 hours |
 | Codes per account over all its confirmations (`OTP_ACCOUNT_MAX_SENDS_PER_HOUR`, `OTP_ACCOUNT_MAX_SENDS_PER_DAY`) | 20 an hour, 50 in 24 hours |
 
+**On Stage (D-362).** Where only test accounts act, which is every environment not named exactly `development` or `production`, other rules hold:
+
+- Only a listed and test-verified account gets or uses a code; anyone else gets `403 SYNTHETIC_ACCOUNT_REQUIRED`. Its own number is neither needed nor read, because it is invented and may be a stranger's.
+- Every code goes to the one number in `RESULT_CONFIRMATION_TEST_MOBILE`, on Stage only. Missing, or not exactly one Iranian mobile number: `503 SMS_NOT_AVAILABLE`, and nothing is stored or sent. The request records `test-number` in place of the number.
+- At most 3 codes per confirmation and 6 in 24 hours over all accounts, whether or not they were sent (`TEST_CODES_PER_CONFIRMATION`, `TEST_CODES_PER_DAY`), besides the limits above. One organizer and one winner need two.
+- Such a confirmation proves nothing about a person. The switch stays `"false"`; D-362 does not cover a live SMS, so turning it on needs its own decision entry and a reviewed change.
+
 **Known limit.** A participant confirms each allocation with a code of its own. An account with more than 50 allocations of one result cannot confirm all of them inside a 24-hour window. The organizer is not affected: one code covers the whole set.
 
 | Refusal | Status |

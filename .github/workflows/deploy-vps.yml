@@ -395,8 +395,10 @@ jobs:
           GHCR_USER: ${{ github.actor }}
           # Who may register on the stage host (D-362), separated by commas. Private; empty means nobody.
           TEST_MAILBOXES: ${{ inputs.target == 'stage' && secrets.REGISTRATION_TEST_MAILBOXES || '' }}
+          # The one number for the result codes of test accounts there (D-362). Private; empty means none is sent.
+          TEST_MOBILE: ${{ inputs.target == 'stage' && secrets.RESULT_CONFIRMATION_TEST_MOBILE || '' }}
         with:
-          envs: GHCR_TOKEN,GHCR_USER,TEST_MAILBOXES
+          envs: GHCR_TOKEN,GHCR_USER,TEST_MAILBOXES,TEST_MOBILE
           command_timeout: 2m
           host: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_HOST' || 'VPS_HOST'] }}
           username: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_USER' || 'VPS_USER'] }}
@@ -430,8 +432,12 @@ jobs:
             if [[ "$(cat var/deploy-target 2>/dev/null)" == stage ]]; then
               boxes="${TEST_MAILBOXES:-}"; boxes="${boxes//$'\n'/,}"; boxes="${boxes//[[:space:]]/}"
               [[ "$boxes" =~ ^[A-Za-z0-9@._,+-]*$ ]] || { echo "FAIL: the list of test mailboxes has a character that is not allowed"; exit 1; }
+              mobile="${TEST_MOBILE:-}"; mobile="${mobile//[[:space:]]/}"
+              [[ -z "$mobile" || "$mobile" =~ ^(\+98|0)9[0-9]{9}$ ]] || { echo "FAIL: the test number is not one Iranian mobile number"; exit 1; }
               sed -i '/^REGISTRATION_TEST_MAILBOXES=/d' .env
               echo "REGISTRATION_TEST_MAILBOXES=$boxes" >> .env
+              sed -i '/^RESULT_CONFIRMATION_TEST_MOBILE=/d' .env
+              echo "RESULT_CONFIRMATION_TEST_MOBILE=$mobile" >> .env
             fi
             # mailboxes:end
             # Development Vault SMTP overlay (authorized). Credential gate stays closed until enable-ready.
