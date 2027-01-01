@@ -73,7 +73,8 @@ for entry in identity-service:SYNTHETIC_PARTICIPATION_ENABLED=true identity-serv
   opportunity-service:STAGE_OPPORTUNITY_REVIEW_ENABLED=true admin-panel:STAGE_OPPORTUNITY_REVIEW_ENABLED=true \
   identity-service:RESULT_CONFIRMATION_SMS_ENABLED=true notification-service:NOTIFICATION_RESULT_CONFIRMATION_SMS_ENABLED=true; do
   switch=${entry%=*} word=${entry#*=} name=${entry#*:}; name=${name%=*}
-  pass "$switch opened on stage" setting stage "$switch" "$word"
+  # Test accounts take part only beside both event consumers: tested below.
+  [[ "$name" == SYNTHETIC_PARTICIPATION_ENABLED ]] || pass "$switch opened on stage" setting stage "$switch" "$word"
   refused "$switch opened in production" "$name is missing or holds" setting prod "$switch" "$word"
   for target in stage prod; do
     refused "$switch missing on $target" "$name is missing or holds" setting "$target" "$switch"
@@ -97,8 +98,14 @@ done
 both() { python3 -c '
 import json, sys
 c = json.load(open(sys.argv[1]))["services"]; c["identity-service"]["environment"]["SYNTHETIC_PARTICIPATION_ENABLED"] = "true"
-c["competition-service"]["environment"]["EVENT_DEDUP_TTL_SECONDS"] = "604800"; print(json.dumps({"services": c}))' "$DIR/stage.json" | python3 infra/security/check-release-compose.py stage; }
-refused "a consumer while participation is open (TD-006)" "competition-service: EVENT_DEDUP_TTL_SECONDS is set while participation is open" both
+for name in ("competition-service", "opportunity-service"): c[name]["environment"]["EVENT_DEDUP_TTL_SECONDS"] = "604800" if name in sys.argv[3:] else ""
+c["competition-service"].setdefault("deploy", {})["replicas"] = int(sys.argv[2]); print(json.dumps({"services": c}))' "$DIR/stage.json" "$@" | python3 infra/security/check-release-compose.py stage; }
+pass "both consumers, each once, while test accounts take part (TD-006)" both 1 competition-service opportunity-service
+for name in competition-service opportunity-service; do
+  refused "test accounts take part while only $name consumes" "is on without both event consumers" both 1 "$name"
+done
+refused "test accounts take part while nothing consumes" "is on without both event consumers" both 1
+refused "a second one beside it" "competition-service: does not run 1 time(s)" both 2 competition-service opportunity-service
 # Literals: a host variable changes none of them, and the development file holds them all off.
 for target in dev stage prod; do
   render "$target" >"$DIR/plain.json"

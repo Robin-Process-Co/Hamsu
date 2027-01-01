@@ -54,6 +54,9 @@ services:
     environment:
       NODE_ENV: production
       HAMSU_APP_ENV: stage
+      # Starts the event consumer of this service with the one approved value (TD-004). opportunity-service follows
+      # in a change of its own, after this queue was verified.
+      EVENT_DEDUP_TTL_SECONDS: "604800"
   contract-service:
     environment:
       NODE_ENV: production

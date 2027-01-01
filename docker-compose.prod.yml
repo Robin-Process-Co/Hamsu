@@ -32,6 +32,7 @@ services:
     <<: *one-copy
     environment:
       HAMSU_APP_ENV: production
+      EVENT_DEDUP_TTL_SECONDS: "" # the stage file starts the event consumer
   contract-service:
     <<: *one-copy
     environment:
