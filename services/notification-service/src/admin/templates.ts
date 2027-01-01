@@ -101,8 +101,23 @@ function checkConfirmationSms(templateKey: string, body: string, locale: Templat
   }
 }
 
+/**
+ * Invisible and bidirectional control characters can reorder or hide what a recipient reads, such as
+ * digits. ZWNJ stays: Persian needs it. The same characters as for the payment texts.
+ */
+const HIDDEN = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u00ad\u061c\u200b\u200d-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/;
+
+/** CRLF becomes a line break; a title is one line. */
+export function readableText(value: string, field: string): string {
+  const out = value.replace(/\r\n/g, "\n").trim();
+  if (HIDDEN.test(out) || (field === "subject" && out.includes("\n"))) {
+    throw badRequest("TEMPLATE_CHARACTERS_NOT_ALLOWED", `${field} has a control or invisible character`);
+  }
+  return out;
+}
+
 function text(value: string, max: number, field: string): string {
-  const out = value.trim();
+  const out = readableText(value, field);
   if (!out || out.length > max) throw badRequest("VALIDATION_FAILED", `${field} must be 1 to ${max} characters`);
   return out;
 }

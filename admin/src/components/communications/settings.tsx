@@ -1,7 +1,7 @@
 /** Organizational contacts, templates with two-person publication, and channel routes. */
 import { useEffect, useState, type FormEvent } from "react";
 import { normalizeOtpInput } from "../../lib/otp-digits";
-import { usePageTab, useUnsavedChangesGuard } from "../../lib/use-page-tab";
+import { usePageTab } from "../../lib/use-page-tab";
 import { Button } from "../ui/Button";
 import { TextArea, TextInput } from "../ui/Field";
 import { Panel } from "../ui/Panel";
@@ -11,6 +11,7 @@ import { TabPanel, Tabs } from "../ui/Tabs";
 import { CommandState, Confirm, DataTable, Gate, Tag, num, useCommand, type Can } from "./kit";
 import { CHANNELS, EVENTS } from "./operations";
 import { CommandRefused } from "./sms-providers";
+import { useKeepsTypedText } from "../../lib/admin-command";
 import styles from "./comms.module.css";
 
 export type Contact = { contactId: string; label: string; phone: string | null; email: string | null; phoneVerified: boolean; emailVerified: boolean; active: boolean; version: number };
@@ -193,6 +194,7 @@ const VERSION_STATES = { draft: "پیش‌نویس", active: "فعال", retired
 const REFUSALS: Record<string, string> = {
   TEMPLATE_CODE_REQUIRED: "متن باید {{code}} را دقیقاً یک بار داشته باشد.",
   TEMPLATE_LINK_NOT_ALLOWED: "در این متن پیوند مجاز نیست.",
+  TEMPLATE_CHARACTERS_NOT_ALLOWED: "متن نویسهٔ نامرئی یا کنترلی دارد. آن را پاک کنید و دوباره بنویسید.",
   TEMPLATE_TOO_LONG: "متن از دو بخش پیامک بلندتر است.",
   TEMPLATE_VARIABLE_NOT_ALLOWED: "متن متغیری دارد که این قالب ندارد.",
   VERSION_CONFLICT: "پیش‌نویس در این فاصله تغییر کرده است. فهرست دوباره خوانده شد؛ متن شما مانده است.",
@@ -201,6 +203,11 @@ const REFUSALS: Record<string, string> = {
   SELF_PUBLICATION: "نویسندهٔ پیش‌نویس نمی‌تواند آن را منتشر کند.",
   PUBLICATION_DISABLED: "انتشار هنوز فعال نشده است.",
 };
+
+/** As the service refuses them: they can hide or reorder what is read. */
+const HIDDEN = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u00ad\u061c\u200b\u200d-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/;
+const hiddenError = (value: string) =>
+  (HIDDEN.test(value.replace(/\r\n/g, "\n").trim()) ? "این متن نویسهٔ نامرئی دارد. آن را پاک کنید و دوباره بنویسید." : null);
 
 export function Templates({ can, templates, publicationOpen, publication, onPublicationMode, onSaveDraft, onPublish, onHistory, onRestore, onReload }: {
   can: Can; templates: Template[]; publicationOpen: boolean;
@@ -216,7 +223,9 @@ export function Templates({ can, templates, publicationOpen, publication, onPubl
   const [channel, setChannel] = usePageTab<Template["channel"]>(TEMPLATE_CHANNELS, "sms");
   const [editing, setEditing] = useState<{ text: string; status: Template["status"]; body: string; saved: string; subject: string; savedSubject: string } | null>(null);
   const dirty = editing !== null && (editing.body !== editing.saved || editing.subject !== editing.savedSubject);
-  useUnsavedChangesGuard(dirty);
+  // The page frame asks before such text is lost, and keeps it through a sign-out; it stays in memory only.
+  useKeepsTypedText(dirty);
+  const [said, setSaid] = useState<string | null>(null);
   const [publishing, setPublishing] = useState<string | null>(null);
   // The editor belongs to a text, not to a version: a re-read never drops what was typed.
   const textOf = (t: Template) => `${t.templateKey}-${t.channel}-${t.locale}`;
@@ -239,6 +248,7 @@ export function Templates({ can, templates, publicationOpen, publication, onPubl
   // A refusal proves that nothing changed; any other failure leaves the outcome unknown.
   const attempt = (action: () => Promise<unknown>, done?: () => void) => {
     setRefusal(null);
+    setSaid(null);
     return command.run(async () => {
       try {
         await action();
@@ -291,6 +301,7 @@ export function Templates({ can, templates, publicationOpen, publication, onPubl
         ) : null}
         <CommandState busy={command.busy} unknown={command.unknown} refused={command.refused} hasText={!!editing} />
         {refusal ? <StatusBanner tone="error">{refusal}</StatusBanner> : null}
+        {said ? <StatusBanner tone="success">{said}</StatusBanner> : null}
         <TabPanel idBase="template" id={channel} active>
           <div>
             {templates.filter((t) => t.channel === channel).map((t) => (
@@ -312,12 +323,12 @@ export function Templates({ can, templates, publicationOpen, publication, onPubl
                     <>
                       {t.templateKey === "registration.access_code" || t.templateKey === "confirmation.code" ? <p className={styles.muted}>{"{{code}}"} دقیقاً یک بار، بدون پیوند، حداکثر دو بخش پیامک.</p> : null}
                       {t.templateKey.startsWith("confirmation.") && t.templateKey !== "confirmation.code" ? <p className={styles.muted}>تنها متغیر مجاز {"{{deadline}}"} است و فقط در متنی که مهلت دارد. پیامک: بدون پیوند، حداکثر دو بخش.</p> : null}
-                      {channel === "sms" ? null : <TextInput label="عنوان پیش‌نویس تازه" maxLength={200} value={editing.subject} readOnly={command.busy} lang={LOCALES[t.locale].lang} dir={LOCALES[t.locale].dir}
+                      {channel === "sms" ? null : <TextInput label="عنوان پیش‌نویس تازه" requirement="required" error={hiddenError(editing.subject)} maxLength={200} value={editing.subject} readOnly={command.busy} lang={LOCALES[t.locale].lang} dir={LOCALES[t.locale].dir}
                         onChange={(e) => setEditing({ ...editing, subject: e.target.value })} />}
-                      <TextArea label="متن پیش‌نویس تازه" rows={4} maxLength={channel === "sms" ? 500 : 4000} value={editing.body} readOnly={command.busy} lang={LOCALES[t.locale].lang} dir={LOCALES[t.locale].dir}
+                      <TextArea label="متن پیش‌نویس تازه" requirement="required" error={hiddenError(editing.body)} rows={4} maxLength={channel === "sms" ? 500 : 4000} value={editing.body} readOnly={command.busy} lang={LOCALES[t.locale].lang} dir={LOCALES[t.locale].dir}
                         onChange={(e) => setEditing({ ...editing, body: e.target.value })} />
                       <div className={styles.row}>
-                        <Button disabled={command.busy || !editing.body.trim() || (channel !== "sms" && !editing.subject.trim())} onClick={() => void attempt(() => onSaveDraft(t.templateKey, channel, t.locale, editing.body, editing.subject), () => { setEditing(null); setOpened(rowOf({ ...t, status: "draft" })); })}>ذخیره پیش‌نویس</Button>
+                        <Button disabled={command.busy || !editing.body.trim() || (channel !== "sms" && (!editing.subject.trim() || !!hiddenError(editing.subject))) || !!hiddenError(editing.body)} onClick={() => void attempt(() => onSaveDraft(t.templateKey, channel, t.locale, editing.body, editing.subject), () => { setSaid("پیش‌نویس ذخیره شد."); setEditing(null); setOpened(rowOf({ ...t, status: "draft" })); })}>ذخیره پیش‌نویس</Button>
                         <Button variant="ghost" onClick={() => leave(() => setEditing(null))}>انصراف</Button>
                       </div>
                     </>
@@ -334,7 +345,7 @@ export function Templates({ can, templates, publicationOpen, publication, onPubl
                   {publishing === textKey(t) ? (
                     <Confirm action="انتشار" keep="انصراف" busy={command.busy}
                       text={<>از این پس نسخهٔ {num(t.version)} فرستاده می‌شود:<br />{t.subject ? <><strong lang={LOCALES[t.locale].lang} dir={LOCALES[t.locale].dir}>{t.subject}</strong><br /></> : null}<span className={styles.sent} lang={LOCALES[t.locale].lang} dir={LOCALES[t.locale].dir}>{t.body}</span></>}
-                      onConfirm={() => { setPublishing(null); void attempt(() => onPublish(t), () => setOpened(rowOf({ ...t, status: "active" }))); }} onCancel={() => setPublishing(null)} />
+                      onConfirm={() => { setPublishing(null); void attempt(() => onPublish(t), () => { setSaid("متن منتشر شد."); setOpened(rowOf({ ...t, status: "active" })); }); }} onCancel={() => setPublishing(null)} />
                   ) : null}
                   {history?.key === textKey(t) && editing?.text !== textOf(t) ? (
                     history.versions === null ? <p className={styles.muted} role="status">در حال خواندن…</p> : (
