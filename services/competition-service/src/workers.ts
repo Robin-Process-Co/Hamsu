@@ -14,7 +14,7 @@ import { runDueJobs, type JobHandler } from "./infra/jobs";
 import { CONFIG_PUBLISHED, CONSUMER_SERVICE, evaluateStaleness, onConfigPublished, reconcileSeconds, SYNC_ALERT_SCHEMA_VERSION, syncAlertPayload, synchronizeConfig } from "./infra/config-sync";
 import { enqueueEvent } from "./infra/outbox";
 
-const INBOX = "competition-service.inbox";
+import { INBOX } from "./competition/dead-letter-replay";
 
 /** Outbox rows need an aggregate; synchronization alerts belong to the service, not to a business record. */
 const SYNC_ALERT_AGGREGATE = "00000000-0000-4000-8000-000000000157";

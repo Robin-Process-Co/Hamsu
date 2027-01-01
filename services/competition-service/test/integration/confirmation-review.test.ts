@@ -103,6 +103,8 @@ test("review D-323: a silent window opens one case with its limit; a note change
   assert.deepEqual(told, {
     allocation_id: c.allocationId, opportunity_id: c.opportunityId, previous_deadline: iso(DEADLINE), confirm_deadline: iso(ends),
     disruption_id: null, reason: "review_extension", participant_party_id: c.winnerPartyId, organizer_party_id: c.organizerPartyId,
+    // The tests of the commands run where the environment's own gates decide: nobody is asked, the mark is false.
+    synthetic_test: false,
   });
   assert.equal(await count("scheduled_job WHERE job_type = $1 AND status = 'pending' AND payload->>'expires_at' = $2", [RESERVATION_JOB, iso(ends)]), 1);
   // Extended once: while the window runs there is nothing to extend.

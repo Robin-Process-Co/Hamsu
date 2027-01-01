@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { useRouter } from "next/router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "next-i18next/pages";
-import { Amount, EmptyBlock, ErrorBlock, Instant, LoadingBlock, Term } from "@/components/market/MarketParts";
+import { Amount, EmptyBlock, ErrorBlock, Instant, LoadingBlock, Term, TimeLeft } from "@/components/market/MarketParts";
 import { usePaged, useQueryChoice } from "@/components/market/MyLists";
 import styles from "@/components/market/market.module.css";
 import { Alert } from "@/components/ui/Alert";
@@ -10,8 +10,8 @@ import { Button } from "@/components/ui/Button";
 import { TabPanel, Tabs } from "@/components/ui/Tabs";
 import { useSessionMe } from "@/lib/auth/useSessionMe";
 import { financeApi } from "@/lib/finance/api";
-import { confirmationWithdrawn, invoiceState, isTestInvoice } from "@/lib/finance/invoices";
-import type { PayerInvoice, PayerInvoiceDetail } from "@/lib/finance/types";
+import { confirmationWithdrawn, deadlineState, invoiceState, isTestInvoice } from "@/lib/finance/invoices";
+import type { FeeAccount, OwnReceipts, PayerInvoice, PayerInvoiceDetail } from "@/lib/finance/types";
 import { isMarketApiError } from "@/lib/market/api";
 import { formatInteger } from "@/lib/market/decimal";
 import { isRefusal, useLoad } from "@/lib/market/useLoad";
@@ -35,17 +35,55 @@ const subjectOf = (invoice: PayerInvoice) => (invoice.opportunityTitle
   ? { label: "market:finance.opportunity", text: <bdi>{invoice.opportunityTitle}</bdi> }
   : { label: "market:finance.opportunityId", text: <span className="ltr-isolate">{invoice.opportunityId}</span> });
 
+/** Where to pay, in the words entered for it: plain text with its own lines, and a test text never without its mark. */
+function AccountText({ account }: { account: FeeAccount }) {
+  const { t } = useTranslation("market");
+  return (
+    <section className={styles.stack} aria-labelledby="fee-account">
+      <div className={styles.badges}>
+        <h3 id="fee-account" className={styles.panelTitle}>{t("market:finance.account")}</h3>
+        {account.test ? <span className={`${styles.badge} ${styles.tone_warning}`}>{t("market:finance.test")}</span> : null}
+      </div>
+      <p className={styles.reviewReason} dir="auto">{account.text}</p>
+    </section>
+  );
+}
+
+/** The deadline of an unpaid invoice. Overdue is a state of its own beside the outstanding debt (D-289). */
+export function PaymentDeadline({ read }: { read: OwnReceipts | null }) {
+  const { t } = useTranslation("market");
+  const offsetMs = read?.offsetMs ?? null;
+  const [now, setNow] = useState<number | null>(null);
+  useEffect(() => {
+    setNow(Date.now());
+    const id = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(id);
+  }, [read]);
+  const state = deadlineState(read, now === null || offsetMs === null ? null : now + offsetMs);
+  if (state === "paused" || state === "unknown") return <>{t(`market:finance.due.${state}`)}</>;
+  return (
+    <span className={styles.badges}>
+      <Instant iso={read?.dueAt} />
+      {state === "overdue" ? <span className={`${styles.badge} ${styles.tone_error}`}>{t("market:finance.due.overdue")}</span> : null}
+      {state === "running" ? <TimeLeft targetIso={read?.dueAt} offsetMs={offsetMs ?? 0} label={t("market:finance.due.left")} /> : null}
+    </span>
+  );
+}
+
 /**
  * The approved explanation of a withdrawn confirmation (D-179, addition c) stands in place of the request to pay:
  * they may have paid. So does the word about a test invoice: nobody is to transfer money for one (D-362).
+ * `account` is null where the service gives no account to pay to, undefined until it has answered, and "unread" where the
+ * reading failed: that says nothing about whether there is one.
  */
-export function InvoiceNotice({ invoice }: { invoice: PayerInvoice }) {
+export function InvoiceNotice({ invoice, account }: { invoice: PayerInvoice; account?: FeeAccount | "unread" | null }) {
   const { t } = useTranslation("market");
   const { me, failed, offline } = useSessionMe();
   const withdrawn = confirmationWithdrawn(invoice);
   const test = invoice.outstanding && isTestInvoice(invoice, me);
   // Neither the invoice nor the account says whether this is a test: no request to pay, which would read as a real one.
   const unread = invoice.outstanding && invoice.syntheticTest === undefined && !me && Boolean(failed || offline);
+  const toPay = invoice.outstanding && !withdrawn && !test && !unread;
   return (
     <>
       {withdrawn ? (
@@ -55,7 +93,8 @@ export function InvoiceNotice({ invoice }: { invoice: PayerInvoice }) {
       ) : null}
       {test ? <p className={styles.note}><strong>{t("market:finance.testNotice")}</strong></p> : null}
       {unread ? <Alert tone="warning">{t("market:finance.testUnread")}</Alert> : null}
-      {invoice.outstanding && !withdrawn && !test && !unread ? <p className={styles.note}>{t("market:finance.howToPay")}</p> : null}
+      {toPay ? <p className={styles.note}>{t("market:finance.howToPay")}{account === null ? <> {t("market:finance.noAccount")}</> : account === "unread" ? <> {t("market:finance.accountUnread")}</> : null}</p> : null}
+      {account && account !== "unread" && (toPay || (test && !withdrawn)) ? <AccountText account={account} /> : null}
     </>
   );
 }
@@ -190,7 +229,12 @@ export function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
   const subject = subjectOf(item);
   const irr = t("market:finance.irr");
   const reload = async () => (await Promise.all([receipts.reload(), invoice.reload()])).every(Boolean);
+  // What a refusal took away is gone; a read that failed otherwise leaves nothing to say about deadline or account.
+  const payment = isRefusal(receipts.error) ? null : receipts.data;
+  const answered = Boolean(receipts.data || receipts.error);
   const notOpened = isMarketApiError(receipts.error) && receipts.error.code === "RECEIPT_ROUTES_NOT_AVAILABLE";
+
+  const account = !answered ? undefined : payment ? payment.feeAccount ?? null : notOpened ? null : "unread";
 
   return (
     <div className={styles.stack}>
@@ -202,11 +246,12 @@ export function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
         </header>
         <dl className={styles.terms}>
           <Term label={t("market:finance.outstanding")}><Amount value={item.outstandingAmount} unit={irr} /></Term>
+          {item.outstanding && answered ? <Term label={t("market:finance.due.label")}><PaymentDeadline read={payment} /></Term> : null}
           <Term label={t("market:finance.feeAmount")}><Amount value={item.feeAmount} unit={irr} /></Term>
           <Term label={t("market:finance.issuedAt")}><Instant iso={item.issuedAt} /></Term>
           {item.settledAt ? <Term label={t("market:finance.settledAt")}><Instant iso={item.settledAt} /></Term> : null}
         </dl>
-        <InvoiceNotice invoice={item} />
+        <InvoiceNotice invoice={item} account={account} />
       </section>
       {invoice.error ? <Alert tone="warning">{t("market:finance.stale")}</Alert> : null}
       <Tabs<TabId>

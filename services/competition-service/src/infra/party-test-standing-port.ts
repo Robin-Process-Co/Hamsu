@@ -89,7 +89,45 @@ export async function inGroups<T>(items: readonly T[], read: (item: T) => Promis
   for (let i = 0; i < items.length; i += IDENTITY_READS_AT_ONCE) await Promise.all(items.slice(i, i + IDENTITY_READS_AT_ONCE).map(read));
 }
 
-export async function testStandingOf(partyIds: readonly string[]): Promise<{ listed: Set<string>; unread: Set<string> }> {
+export type TestListing = { listed: Set<string>; unread: Set<string> };
+
+/**
+ * The test mark of an event about one allocation (D-362), from a listing read before the transaction.
+ * `null` as listing: the environment's own gates decide, nobody is asked, the mark is false. `undefined`:
+ * the rule applies or not, and nobody was asked on this path: null, "not known", where only test accounts
+ * may act, false elsewhere. With a listing: true when every party was read as a listed test account,
+ * false when one was read as not listed, null when neither can be said because an answer could not be
+ * read or a party was not among those asked. null is never a "no": nobody checked.
+ */
+export function testMarkOf(listing: TestListing | null | undefined, parties: readonly string[], asked?: ReadonlySet<string>): boolean | null {
+  if (listing === null) return false;
+  if (listing === undefined) return syntheticOnly() ? null : false;
+  const unknown = (partyId: string) => listing.unread.has(partyId) || (asked !== undefined && !asked.has(partyId));
+  if (parties.some((partyId) => !listing.listed.has(partyId) && !unknown(partyId))) return false;
+  return parties.every((partyId) => listing.listed.has(partyId)) ? true : null;
+}
+
+/** The longest a reading that only marks an event may take as a whole, far below the lease of a job. */
+export const TEST_MARK_READ_LIMIT_MS = 15_000;
+
+/**
+ * `testStandingOf` for a mark alone, with one limit on the whole reading: a job or a confirmation never
+ * waits longer for it, however many parties are asked. When the limit passes every party counts as not
+ * read, so the mark is "not known"; the answers that arrive later are dropped.
+ */
+export async function testStandingForMark(partyIds: readonly string[], limitMs: number = TEST_MARK_READ_LIMIT_MS): Promise<TestListing> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<TestListing>((resolve) => {
+    timer = setTimeout(() => resolve({ listed: new Set(), unread: new Set(partyIds) }), limitMs);
+  });
+  try {
+    return await Promise.race([testStandingOf(partyIds), late]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+export async function testStandingOf(partyIds: readonly string[]): Promise<TestListing> {
   const listed = new Set<string>();
   const unread = new Set<string>();
   await inGroups([...new Set(partyIds)], async (partyId) => {

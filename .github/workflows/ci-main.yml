@@ -1,0 +1,64 @@
+name: ci-main
+
+# Every commit of main has one full run of CI behind it. The finished run of the merged pull request counts as that
+# run only if it tested exactly the files of this commit (infra/scripts/deploy-evidence.py names the conditions).
+# In every other case, also when the evidence cannot be read, CI runs here in full. The dependency checks are not
+# part of this: they run on main and with every release.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  evidence:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Read-only: the runs, jobs and artifacts of this repository, and where its pull requests came from.
+      actions: read
+      pull-requests: read
+    outputs:
+      ci_run: ${{ steps.check.outputs.ci_run }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Look for a finished CI run with exactly these files
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RELEASE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          # Directly after a merge the pull request is not always listed with its commit yet.
+          for attempt in 1 2 3; do
+            answer="$(python3 infra/scripts/deploy-evidence.py ci.yml keycloak-login-provider)"
+            if [[ "$answer" =~ ^proven\ ([0-9]+)$ ]]; then echo "ci_run=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"; break; fi
+            [[ "$attempt" == 3 ]] || sleep 15
+          done
+          echo "CI of this commit: $answer"
+
+  ci:
+    needs: evidence
+    if: ${{ !cancelled() && (needs.evidence.result != 'success' || needs.evidence.outputs.ci_run == '') }}
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/ci.yml
+    secrets: inherit
+
+  covered:
+    needs: [evidence, ci]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require a full CI run for this commit
+        env:
+          EVIDENCE: ${{ needs.evidence.result }}
+          CI_RUN: ${{ needs.evidence.outputs.ci_run }}
+          CI: ${{ needs.ci.result }}
+        run: |
+          if [[ "$CI" == success ]]; then echo "CI ran in full for this commit"; exit 0; fi
+          if [[ "$CI" == skipped && "$EVIDENCE" == success && -n "$CI_RUN" ]]; then echo "covered by run $CI_RUN"; exit 0; fi
+          echo "FAIL: no successful CI for this commit"; exit 1

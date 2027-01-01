@@ -52,6 +52,43 @@ const TEST_ACCOUNTS = [
     endedBy: TEST_ACCOUNT.addedBy, endedAt: at(-300), endReason: "پایان آزمون ساختگی." },
   { ...TEST_ACCOUNT, id: "00000000-0000-4000-8000-0000000009e4", userAccountId: "00000000-0000-4000-8000-000000000105", reason: "شرکت‌کنندهٔ ساختگی.", current: false, addedAt: at(-500), endsAt: at(-476) },
 ];
+const IDENTITY_TEST = {
+  reason: "دلیل ساختگی برای دیدن چیدمان صفحه.", costApproval: "تأیید ساختگی هزینه", openedBy: TEST_ACCOUNT.addedBy, endedBy: null, endedAt: null, endReason: null,
+};
+const IDENTITY_TESTS = [
+  { ...IDENTITY_TEST, id: "00000000-0000-4000-8000-0000000009f1", userAccountId: "00000000-0000-4000-8000-000000000101", current: true, openedAt: at(-1), endsAt: at(1),
+    asked: [{ step: "mobile_match", at: at(-0.5) }] },
+  { ...IDENTITY_TEST, id: "00000000-0000-4000-8000-0000000009f2", userAccountId: "00000000-0000-4000-8000-000000000102", current: false, openedAt: at(-30), endsAt: at(-28),
+    endedBy: TEST_ACCOUNT.addedBy, endedAt: at(-29), endReason: "پایان آزمون ساختگی.", asked: [{ step: "mobile_match", at: at(-29.8) }, { step: "identity_video", at: at(-29.5) }, { step: "identity_inquiry", at: at(-29.5) }] },
+  { ...IDENTITY_TEST, id: "00000000-0000-4000-8000-0000000009f3", userAccountId: "00000000-0000-4000-8000-000000000102", current: false, openedAt: at(-60), endsAt: at(-58), asked: [] },
+];
+/** Events a service could not apply, and the requests to apply one again: invented, one of each kind. */
+const DEAD_LETTER = {
+  eventId: "00000000-0000-4000-8000-0000000009d1", eventType: "competition.closed_no_winner", aggregateId: "00000000-0000-4000-8000-0000000007c1", eventTime: at(-5), deadAt: at(-4),
+  deadReason: "delivery_limit", sha256: "a".repeat(64), copies: 1, refusal: null as string | null,
+};
+const DEAD_LETTERS = [
+  DEAD_LETTER,
+  { ...DEAD_LETTER, eventId: "00000000-0000-4000-8000-0000000009d2", eventType: "competition.allocation_started", sha256: "b".repeat(64), copies: 2 },
+  { ...DEAD_LETTER, eventId: "00000000-0000-4000-8000-0000000009d3", eventType: "payment.confirmed", sha256: "c".repeat(64), deadReason: "rejected", refusal: "DEAD_LETTER_FINANCIAL" },
+  { ...DEAD_LETTER, eventId: "00000000-0000-4000-8000-0000000009d4", eventType: "competition.remainder_requested", sha256: "d".repeat(64), refusal: "DEAD_LETTER_NOT_ALLOWED" },
+  { ...DEAD_LETTER, eventId: "00000000-0000-4000-8000-0000000009d5", eventType: "competition.closed_allocated", sha256: "9".repeat(3) + "f".repeat(61), refusal: "DEAD_LETTER_NOT_CHECKED" },
+  { ...DEAD_LETTER, eventId: null, eventType: null, aggregateId: null, eventTime: null, sha256: "e".repeat(64), deadAt: null, deadReason: null, refusal: "DEAD_LETTER_UNREADABLE" },
+];
+const REPLAY = {
+  eventType: DEAD_LETTER.eventType, aggregateId: DEAD_LETTER.aggregateId, eventTime: at(-80), sha256: "f".repeat(64), reason: "دلیل ساختگی برای دیدن چیدمان صفحه.",
+  requestedBy: TEST_ACCOUNT.addedBy, requestedAt: at(-72), confirmBy: at(-71.75), confirmedAt: at(-71.9) as string | null, endedAt: at(-71.9) as string | null, removed: false,
+};
+const REPLAYS = ["applied", "already_applied", "refused", "unknown", "expired", "no_effect"].map((state, i) => ({
+  ...REPLAY, commandId: `00000000-0000-4000-8000-0000000009b${i + 1}`, eventId: `00000000-0000-4000-8000-0000000009a${i + 1}`, state, removed: i < 2 || i === 5,
+  ...(state === "unknown" ? { endedAt: null } : state === "expired" ? { confirmedAt: null, endedAt: null } : {}),
+}));
+/** The same for the competitions: the two refusals that only occur there. */
+const COMPETITION_LETTERS = [
+  { ...DEAD_LETTER, eventId: "00000000-0000-4000-8000-0000000009c1", eventType: "opportunity.cancelled" },
+  { ...DEAD_LETTER, eventId: "00000000-0000-4000-8000-0000000009c2", eventType: "opportunity.published", sha256: "b".repeat(64), refusal: "DEAD_LETTER_ORDER" },
+  { ...DEAD_LETTER, eventId: "00000000-0000-4000-8000-0000000009c3", eventType: "opportunity.activated", sha256: "c".repeat(64), refusal: "DEAD_LETTER_TOO_LATE" },
+];
 /** The evidence policy for foreign parties: invented rules, one version in each state. */
 const EVIDENCE_RULE = { jurisdiction: "", issuingAuthority: "", characters: "letters_digits", canEstablishParty: true };
 const EVIDENCE_RULES = [
@@ -665,6 +702,9 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
     return found ? [200, found] : [404, { code: "PRIVACY_REQUEST_NOT_FOUND" }];
   }],
   ["GET", /^identity\/test-accounts$/, () => [200, { open: true, maxDays: 30, entries: TEST_ACCOUNTS }]],
+  ["GET", /^identity\/identity-tests$/, () => [200, { open: true, maxHours: 24, steps: ["mobile_match", "identity_video", "identity_inquiry"], entries: IDENTITY_TESTS }]],
+  ["GET", /^marketplace\/dead-letters$/, (_m, req) => [200, { queue: "synthetic.dlq", readAt: at(0), letters: req.query.service === "competition" ? COMPETITION_LETTERS : DEAD_LETTERS }]],
+  ["GET", /^marketplace\/dead-letters\/commands$/, (_m, req) => [200, { open: true, commands: req.query.service === "competition" ? [] : REPLAYS }]],
   ["GET", /^identity\/evidence-policies$/, () => [200, { ...EVIDENCE_RIGHTS, newest: 3, inForce: 2, versions: EVIDENCE_VERSIONS }]],
   ["GET", /^identity\/evidence-policies\/(\d+)$/, (m) => {
     const found = EVIDENCE_VERSIONS.find((entry) => String(entry.version) === m[1]);
@@ -778,6 +818,11 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
   ],
   ["GET", /^finance\/receipts$/, (_m, req) => [200, { items: RECEIPTS.filter((r) => r.reviewStatus === req.query.reviewStatus), nextAfter: null }]],
   ["GET", /^finance\/invoices\/([0-9a-f-]+)\/receipts$/, (m) => [200, { invoiceId: m[1], receipts: RECEIPTS.filter((r) => r.invoiceId === m[1]) }]],
+  ["GET", /^finance\/invoices\/([0-9a-f-]+)\/payment-state$/, (m) => [200, {
+    invoiceId: m[1], invoice: { number: "INV-1405-000007", status: "debt_posted", amount: "186000000", currency: "IRR", syntheticTest: true, dueAt: at(30) },
+    confirmations: [{ position: 1, paidAt: at(-60), confirmedAt: at(-58), amount: "186000000", currency: "IRR", eventPublished: true, withdrawnAt: at(-40), withdrawalEventPublished: true }],
+    confirmationInForce: false, state: "consistent",
+  }]],
   ["GET", /^finance\/invoice-issuance$/, () => [200, {
     state: { enabled: false, changedAt: at(-20), changedBy: "reviewer.synthetic" }, enableAvailable: true, testInvoicesOnly: true,
     history: [[2, false, -20], [1, true, -44]].map(([n, enabled, hours]) => ({ changeId: `00000000-0000-4000-8000-000000000c0${n}`, enabled: Boolean(enabled), previousEnabled: !enabled, actorId: "reviewer.synthetic", changedAt: at(Number(hours)) })),
