@@ -63,15 +63,35 @@ c = json.load(open(sys.argv[1])); del c["services"][sys.argv[2]]["stop_grace_per
 for name in identity-service opportunity-service competition-service contract-service audit-service; do
   refused "$name without its stop grace period" "$name: has no stop grace period of 30 s" cut_short "$name"
 done
-test_accounts() { python3 -c '
+# One setting of a rendered file changed, or taken out without a value; then the check.
+setting() { python3 -c '
 import json, sys
-c = json.load(open(sys.argv[1])); c["services"]["identity-service"]["environment"]["SYNTHETIC_PARTICIPATION_ENABLED"] = "true"; print(json.dumps(c))' "$DIR/$1.json" | python3 infra/security/check-release-compose.py "$1"; }
-refused "test accounts in production" "SYNTHETIC_PARTICIPATION_ENABLED is not switched off" test_accounts prod
-pass "test accounts on stage" test_accounts stage
-unnamed() { python3 -c '
+c = json.load(open(sys.argv[1])); service, name = sys.argv[2].split(":"); values = c["services"][service]["environment"]; assert name in values, name
+values.pop(name) if len(sys.argv) < 4 else values.update({name: sys.argv[3]}); print(json.dumps(c))' "$DIR/$1.json" "${@:2}" | python3 infra/security/check-release-compose.py "$1"; }
+# The switches for stage alone: the word that opens each there is refused in production, any other on both.
+for entry in identity-service:SYNTHETIC_PARTICIPATION_ENABLED=true identity-service:FEE_DEBT_SYNC_ENABLED=comparison \
+  opportunity-service:STAGE_OPPORTUNITY_REVIEW_ENABLED=true admin-panel:STAGE_OPPORTUNITY_REVIEW_ENABLED=true; do
+  switch=${entry%=*} word=${entry#*=} name=${entry#*:}; name=${name%=*}
+  pass "$switch opened on stage" setting stage "$switch" "$word"
+  refused "$switch opened in production" "$name is missing or holds" setting prod "$switch" "$word"
+  for target in stage prod; do
+    refused "$switch missing on $target" "$name is missing or holds" setting "$target" "$switch"
+    refused "$switch with another word on $target" "$name is missing or holds" setting "$target" "$switch" TRUE
+  done
+done
+refused "the fee-debt consumer on stage" "FEE_DEBT_SYNC_ENABLED is missing or holds" setting stage identity-service:FEE_DEBT_SYNC_ENABLED true
+for name in identity-service opportunity-service; do
+  refused "$name that does not know it is on stage" "$name: HAMSU_APP_ENV is not stage" setting stage "$name:HAMSU_APP_ENV"
+done
+# Literals: nothing on the host opens one of them.
+for target in dev stage prod; do
+  SYNTHETIC_PARTICIPATION_ENABLED=true FEE_DEBT_SYNC_ENABLED=true STAGE_OPPORTUNITY_REVIEW_ENABLED=true render "$target" >"$DIR/host.json"
+  pass "the host opens no switch on $target" python3 -c '
 import json, sys
-c = json.load(open(sys.argv[1])); del c["services"]["identity-service"]["environment"]["HAMSU_APP_ENV"]; print(json.dumps(c))' "$DIR/$1.json" | python3 infra/security/check-release-compose.py "$1"; }
-refused "an identity-service that does not know it is on stage" "identity-service: HAMSU_APP_ENV is not stage" unnamed stage
+services = json.load(open(sys.argv[1]))["services"]
+for name, key in (("identity-service", "SYNTHETIC_PARTICIPATION_ENABLED"), ("identity-service", "FEE_DEBT_SYNC_ENABLED"), ("opportunity-service", "STAGE_OPPORTUNITY_REVIEW_ENABLED"), ("admin-panel", "STAGE_OPPORTUNITY_REVIEW_ENABLED")):
+    assert services[name]["environment"][key] == "false", key' "$DIR/host.json"
+done
 # The pages of marketplace commands are built for stage only (D-299), whatever the host sets.
 for pair in "dev 0" "stage 1" "prod 0"; do
   read -r target expected <<<"$pair"
