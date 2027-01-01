@@ -32,6 +32,8 @@ export function ConfirmPayment(props: {
   const [form, setForm] = useState(START);
   const [problems, setProblems] = useState<ReturnType<typeof confirmationProblems>>({});
   const [asking, setAsking] = useState(false);
+  /** What the question said when it was answered: it stays until the command has its answer, whatever is read meanwhile. */
+  const [sent, setSent] = useState<typeof payment>(null);
   const [reading, setReading] = useState(false);
   const [unread, setUnread] = useState(false);
   const [tried, setTried] = useState(false);
@@ -54,7 +56,8 @@ export function ConfirmPayment(props: {
   // The service refuses both. A settled invoice without a confirmation is a difference to examine, not one to confirm here.
   const needless = confirmed ? "پرداخت این صورتحساب پیش‌تر تأیید شده است. تأیید دیگری لازم نیست."
     : closed ? "این صورتحساب تسویه یا ابطال شده است و پرداخت آن را نمی‌توان در این صفحه تأیید کرد." : null;
-  const open = asking && payment !== null && needless === null;
+  const ground = sent ?? payment;
+  const open = asking && ground !== null && (sent !== null || needless === null);
   // Once closed by a later reading, the question comes back only when it is asked for again.
   if (asking && !open) setAsking(false);
   const instant = tehranInstant(form.day, form.time);
@@ -76,7 +79,9 @@ export function ConfirmPayment(props: {
     // One identifier until the confirmation is recorded: a repeat after a lost answer is recorded once.
     requestId.current ??= crypto.randomUUID();
     setTried(true);
+    setSent(payment);
     const done = await send("confirmation", confirmationBody(requestId.current, form), "تأیید پرداخت ثبت شد. وضعیت صورتحساب پس از رسیدن این تأیید به سرویس مالی تازه می‌شود.");
+    setSent(null);
     setAsking(false);
     if (!done) return;
     setForm(START);
@@ -103,7 +108,7 @@ export function ConfirmPayment(props: {
       {open ? (
         <div role="group" aria-label="تأیید پرداخت">
           <p ref={question} tabIndex={-1} className={styles.question}>
-            <strong>پرداخت کامل این صورتحساب تأیید شود؟</strong> {payment.invoice.syntheticTest ? "این صورتحساب آزمایشی است. " : ""}مبلغ آن {amountText(payment.invoice.amount, payment.invoice.currency)} و زمان واریز {instant ? formatAdminDateTime(instant) : ""} است. با این تأیید، بدهی این صورتحساب تسویه می‌شود و از این صفحه نمی‌توان آن را پس گرفت.
+            <strong>پرداخت کامل این صورتحساب تأیید شود؟</strong> {ground.invoice.syntheticTest ? "این صورتحساب آزمایشی است. " : ""}مبلغ آن {amountText(ground.invoice.amount, ground.invoice.currency)} و زمان واریز {instant ? formatAdminDateTime(instant) : ""} است. با این تأیید، بدهی این صورتحساب تسویه می‌شود و از این صفحه نمی‌توان آن را پس گرفت.
           </p>
           <div className={records.confirm}>
             <Button variant="ghost" disabled={busy} onClick={() => setAsking(false)}>انصراف</Button>
