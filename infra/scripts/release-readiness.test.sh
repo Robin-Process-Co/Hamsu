@@ -91,7 +91,8 @@ db -d competition -c "UPDATE outbox_message SET event_type = 'config.sync_test'"
 config '{"FINANCIAL_ONE_ENABLED":"true"}' '{}'; refused "a switch set to true" "competition-service: FINANCIAL_ONE_ENABLED is not off"
 config '{"FINANCIAL_ONE_ENABLED":"False-secret-ci"}' '{}'; refused "an ambiguous switch" "competition-service: FINANCIAL_ONE_ENABLED is not off"
 config '{"FINANCIAL_ONE_ENABLED":"false"}' '{"FINANCIAL_OTHER":"secret-ci"}'; refused "another financial setting" "contract-service: FINANCIAL_OTHER is not off"
-config '{"FINANCIAL_ONE_ENABLED":"false","EVENT_DEDUP_TTL_SECONDS":"600"}' '{}'; refused "an unapproved event retention" "EVENT_DEDUP_TTL_SECONDS has a value"
+config '{"FINANCIAL_ONE_ENABLED":"false","EVENT_DEDUP_TTL_SECONDS":"600"}' '{}'; refused "an unapproved event retention" "competition-service: EVENT_DEDUP_TTL_SECONDS has a value"
+config '{"FINANCIAL_ONE_ENABLED":"false"}' '{"EVENT_DEDUP_TTL_SECONDS":"604800"}'; refused "the approved one for another service" "contract-service: EVENT_DEDUP_TTL_SECONDS has a value"
 echo '{}' >"$DIR/config.json"; refused "an empty configuration" "no service in the configuration"
 # ---- What runs, and what happens to it ----
 is() { if [[ "$2" == "$3" ]]; then echo "PASS $1"; else echo "FAIL $1: expected [$2], got [$3]"; FAIL=1; fi; }
@@ -136,6 +137,11 @@ ARGS=(--after main); refused "a revision that is no commit" "needs the full comm
 ARGS=(--after "$B"); release "$B"; define opportunity-service "$B" false 'export EVENT_DEDUP_TTL_SECONDS=600; '; up opportunity-service
 refused "a value set by the start command" "service=opportunity-service financial=on=EVENT_DEDUP_TTL_SECONDS"
 is "the service that had it is stopped" 0 "$(running opportunity-service)"; stopped "after that"
+release "$B"; define contract-service "$B" false 'export EVENT_DEDUP_TTL_SECONDS=604800; '; up contract-service
+refused "the approved value in another service" "service=contract-service financial=on=EVENT_DEDUP_TTL_SECONDS"
+release "$B"; for s in opportunity-service competition-service; do define "$s" "$B" false 'export EVENT_DEDUP_TTL_SECONDS=604800; '; up "$s"; done
+config '{"FINANCIAL_ONE_ENABLED":"false","EVENT_DEDUP_TTL_SECONDS":"604800"}' '{}'
+passes "the approved value in its two services" "after=PASS services=8 revision=$B" --after "$B"; good
 # A second container of the same service, outside the current definition.
 ARGS=(); release "$B"
 docker run -d --label "com.docker.compose.project=$PROJECT" --label com.docker.compose.service=competition-service \

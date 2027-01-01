@@ -264,6 +264,8 @@ export type CompetitionState = {
   viewerIsOrganizer: boolean;
   /** Whether this account may submit offers here now. Guidance only; the server decides per offer. */
   viewerCanParticipate: boolean;
+  /** Why not, as codes about the viewer's own account. `RESTRICTED` names no cause, and the page gives none. */
+  viewerParticipationReasons?: string[];
   /** True when the opportunity asks declarations or documents of each participant (Decision D-146). */
   complianceRequired?: boolean;
   /** Whether this participant's declarations and documents are complete; null for other viewers. */
@@ -406,6 +408,8 @@ export type CounterpartyFields = {
   representativeName: string | null;
   /** E.164, of any country. Null when no number is verified. */
   contactMobile: string | null;
+  /** The account behind this side is, or was, a listed test account (D-362). False is not a statement that the party was checked. */
+  syntheticTest: boolean;
 };
 
 export type CounterpartyView = {

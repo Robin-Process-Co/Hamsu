@@ -55,7 +55,7 @@ export class PaymentReceiptsController {
   @ApiResponse({ status: 201, description: "The receipt as the payer reads it: receiptId, invoiceId, transactionReference, reviewStatus, uploadedAt, rejectionReason" })
   @ApiResponse({ status: 400, type: ErrorDto, description: "VALIDATION_FAILED" })
   @ApiResponse({ status: 401, type: ErrorDto, description: "UNAUTHORIZED: no valid session" })
-  @ApiResponse({ status: 403, type: ErrorDto, description: "CSRF_TOKEN_INVALID" })
+  @ApiResponse({ status: 403, type: ErrorDto, description: "CSRF_TOKEN_INVALID; SYNTHETIC_ACCOUNT_REQUIRED: only listed test accounts may act here (D-362) and the payer's account is not one now" })
   @ApiResponse({ status: 404, type: ErrorDto, description: "NOT_FOUND: an unknown invoice, an invoice of another party, an account that acts for no party; without a difference" })
   @ApiResponse({ status: 409, type: ErrorDto, description: "INVOICE_NOT_OPEN; REQUEST_ID_REUSED" })
   @ApiResponse({ status: 422, type: ErrorDto, description: "A refusal of the file check (DOCUMENT_TYPE_NOT_ALLOWED, DOCUMENT_TOO_LARGE, ...) or DOCUMENT_INFECTED" })

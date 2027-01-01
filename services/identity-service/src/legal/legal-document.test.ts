@@ -219,6 +219,10 @@ async function run() {
     const own = await send("/publish", "legal_text:publish", { ...step, ...references });
     assert.deepEqual([own.status, own.body.code], [409, "SECOND_PERSON_REQUIRED"]);
     assert.equal((await send("/return", "legal_text:publish", { ...step, reason: "Again" })).body.status, "returned");
+    // The stop of registration on Stage: its own permission and a reason. Nothing is ended outside Stage.
+    for (const permission of ["legal_text:view", "legal_text:manage"]) assert.equal((await send("/end-test-texts", permission, { reason: "Synthetic" })).status, 403, permission);
+    for (const body of [{}, { reason: " " }, { reason: "x".repeat(501) }]) assert.equal((await send("/end-test-texts", "legal_text:publish", body)).status, 400);
+    assert.equal((await send("/end-test-texts", "legal_text:publish", { reason: "Synthetic" })).body.code, "TEST_TEXTS_CLOSED");
   } finally {
     await app.close();
   }

@@ -33,7 +33,8 @@ function idempotencyKey(headers: HeaderBag): string {
 
 const SESSION_NOTE =
   "DRAFT transport: the Main session is resolved through identity-service. " +
-  "How services receive a proven session is not decided (architecture.md §6, D-134/D-135).";
+  "How services receive a proven session is not decided (architecture.md §6, D-134/D-135). " +
+  "Every command is refused with 403 SYNTHETIC_ACCOUNT_REQUIRED where only listed test accounts may act (D-362) and the account is not one now; reads are not.";
 
 /** Who may confirm is identity's decision at the moment the code is used; the roles of D-138 are not asked. */
 const CONFIRMATION_NOTE =

@@ -21,6 +21,7 @@ async function bootstrap() {
       "Opportunity drafts, publication approval, lifecycle, cancellation and Automatic Extension remainder " +
       "(opportunity-publishing.md, state-machines.md §4). Public routes are under /api/v1/opportunities. " +
       "Routes under /internal/marketplace are internal Admin commands and are not exposed through Kong. " +
+      "Every command of a signed-in account is refused with 403 SYNTHETIC_ACCOUNT_REQUIRED where only listed test accounts may act (D-362) and the account is not one now; reads are not. " +
       "DRAFT: session transport, the identity participation-context port and the opportunity.activated / " +
       "opportunity.cancelled / opportunity.rejected event names await owner ratification (D-125).",
   });

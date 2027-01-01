@@ -21,6 +21,8 @@ export type LegalDocument = {
   current: VersionRef | null;
   next: VersionRef | null;
   inEffect: boolean;
+  /** Test texts only: registration was ended after this version was published. */
+  ended?: boolean;
   draft: { draftId: string; status: DraftStatus; revision: number; updatedAt: string; isAuthor: boolean } | null;
 };
 export type LegalList = { documents: LegalDocument[]; mayWrite: boolean; mayPublish: boolean; approvesAlone: boolean };
@@ -68,6 +70,7 @@ export const faNumber = (value: number | string): string => Number(value).toLoca
 export function forceState(document: LegalDocument): { tone: "good" | "wait" | "unsure"; label: string; note: string | null } {
   if (!document.current) return { tone: "unsure", label: "منتشر نشده", note: null };
   if (document.inEffect) return { tone: "good", label: "در حال اجرا", note: null };
+  if (document.ended) return { tone: "unsure", label: "پایان‌یافته", note: "ثبت‌نام آزمایشی بسته شده است. برای بازکردن آن، مدیر ارشد نسخهٔ تازهٔ هر دو متن آزمایشی را منتشر می‌کند." };
   return {
     tone: "wait",
     label: "هنوز پرسیده نمی‌شود",
@@ -89,6 +92,7 @@ const ERRORS: Record<string, string> = {
   SECOND_PERSON_REQUIRED: "شما این پیش‌نویس را نوشته یا فرستاده‌اید. شخص دیگری باید آن را منتشر کند.",
   PRIVACY_NOT_PUBLISHED: "در روز شروع این متن، سیاست حریم خصوصی منتشرشده‌ای در کار نیست. اول آن را منتشر کنید.",
   TEST_LABEL_MISSING: "نخستین عنوان متن آزمایشی باید در فارسی با «[آزمایشی]» و در انگلیسی با «[TEST]» شروع شود. چیزی ثبت نشد.",
+  SUPER_ADMIN_ONLY: "متن آزمایشی را فقط مدیر ارشد منتشر می‌کند. چیزی ثبت نشد.",
   TEST_TEXTS_CLOSED: "متن آزمایشی فقط در محیط آزمایشی وجود دارد. چیزی ثبت نشد.",
   LEGAL_DOCUMENT_NOT_FOUND: "این پیش‌نویس یا نسخه پیدا نشد و چیزی ثبت نشد.",
   VALIDATION: "درخواست پذیرفته نشد. مقدارهای نوشته‌شده را بررسی کنید.",
@@ -202,7 +206,7 @@ export function isContent(kind: LegalKind, value: unknown): value is LegalConten
 
 export function parseList(body: unknown): LegalList | null {
   if (!isObject(body) || !Array.isArray(body.documents) || ![body.mayWrite, body.mayPublish, body.approvesAlone].every(isFlag)) return null;
-  const readable = body.documents.every((entry: unknown) => isObject(entry) && readKind(entry.kind) && isRef(entry.current) && isRef(entry.next) && isFlag(entry.inEffect)
+  const readable = body.documents.every((entry: unknown) => isObject(entry) && readKind(entry.kind) && isRef(entry.current) && isRef(entry.next) && isFlag(entry.inEffect) && (entry.ended === undefined || isFlag(entry.ended))
     && (entry.draft === null || (isObject(entry.draft) && isText(entry.draft.draftId) && isDraftStatus(entry.draft.status) && isCount(entry.draft.revision)
       && isText(entry.draft.updatedAt) && isFlag(entry.draft.isAuthor))));
   return readable ? (body as unknown as LegalList) : null;

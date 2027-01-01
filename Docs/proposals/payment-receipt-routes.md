@@ -35,6 +35,7 @@ Who asks is the session's account and the party identity reports for it at that 
 | 400 `VALIDATION_FAILED` | An id, key, header or reference is not valid |
 | 401 `UNAUTHORIZED` | No valid session |
 | 403 `CSRF_TOKEN_INVALID` | |
+| 403 `SYNTHETIC_ACCOUNT_REQUIRED` | Only listed test accounts may act here (D-362) and the payer's account is not one now. Asked after the ownership, so it discloses no invoice of another party. The list then says `upload.open` false with `not_available` |
 | 404 `NOT_FOUND` | Unknown invoice, invoice of another party, account that acts for no party; no difference |
 | 409 `INVOICE_NOT_OPEN` | The invoice is settled or voided |
 | 409 `RECEIPT_LIMIT_REACHED` | The invoice has 20 receipts |
@@ -91,3 +92,7 @@ Base: `/internal/finance/payments`. Caller: the Admin backend with both tokens o
 3. The scope `hamsu-competition-invoice-read` for `svc-contract-service`, and the `COMPETITION_INVOICE_READ_*` settings of competition-service (Agent1).
 4. The Admin clients for `hamsu-contract-finance-read` and `hamsu-contract-command` with their settings (Agent1). The Admin backend reads, for the reads, `CONTRACT_FINANCE_READ_CLIENT_ID`, `CONTRACT_FINANCE_READ_AUDIENCE` and `CONTRACT_FINANCE_READ_CLIENT_SECRET_FILE`; for the commands the same three names with `CONTRACT_COMMAND`; and `CONTRACT_COMMAND_BASE_URL` for both. Each may name another token address with `_TOKEN_URL`. While one is missing, or repeats the client or audience of another command client, every call answers `503 FINANCIAL_COMMAND_DISABLED` and nothing is sent. The Admin screens exist (`Docs/admin-menu.md` §3.4.1, §3.4.2) and show no invoice number or amount, because no Admin read of an invoice exists yet.
 5. The Owner's activation for the environment (D-213) before any switch is set.
+
+## 7. The payer's screens (Main)
+
+`/finance/invoices/{invoiceId}` shows the receipts of one invoice and takes a new one only while `upload.open` is true. The same file and reference keep their `Idempotency-Key` until an answer arrives, so a repeated send after a lost answer is recorded once. An accepted receipt is shown with the note that the payment is not confirmed yet. A rejection reason outside the proposed list (§3) has a neutral text. The pages do not show two things the payer needs, because no read gives them: the payment deadline (and so whether a debt is overdue, D-289) and the details of the official bank account.

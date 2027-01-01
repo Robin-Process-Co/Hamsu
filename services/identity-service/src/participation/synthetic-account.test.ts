@@ -12,7 +12,7 @@ import { VerificationStatusService } from "../verification-status.service";
 import { ParticipationContextService } from "./participation-context.service";
 import { PartyDisclosureService } from "./party-disclosure";
 import { SyntheticAccountController } from "./synthetic-account.controller";
-import { addTestAccount, endTestAccount, isTestAccount, requireSyntheticSetting, syntheticParticipationOpen, testAccounts, testMark, verifyTestAccount } from "./synthetic-account";
+import { addTestAccount, endTestAccount, isTestAccount, isTestParty, requireSyntheticSetting, syntheticParticipationOpen, testAccounts, testMark, verifyTestAccount } from "./synthetic-account";
 
 const { adminRealm } = require("../../../../packages/shared/test/admin-tokens.cjs");
 const CLIENT = "hamsu-admin-kyc-command";
@@ -112,8 +112,12 @@ async function run() {
   const asked_by = (await contexts.forAccount(plain)).partyId!;
   assert.equal((await new PartyDisclosureService().read(party!, { caller: "svc", askingPartyId: asked_by, opportunityId: uuidv4(), allocationId: uuidv4() })).synthetic_test, true);
 
+  // The same question about a party: true for the listed person only.
+  assert.deepEqual(await Promise.all([party!, party!.toUpperCase(), asked_by, uuidv4()].map(isTestParty)), [true, true, false, false]);
+
   // Every other reason still closes.
   await query(`UPDATE user_account SET status = 'disabled' WHERE user_account_id = $1`, [test]);
+  assert.equal(await isTestParty(party!), false, "the holder is not active");
   assert.deepEqual(await reasons(test), ["ACCOUNT_NOT_ACTIVE"]);
   await query(`UPDATE user_account SET status = 'active' WHERE user_account_id = $1`, [test]);
   assert.deepEqual(await reasons(test), []);
@@ -124,6 +128,7 @@ async function run() {
     const now = await contexts.forAccount(test);
     assert.deepEqual([now.syntheticTest, now.participant], [false, { allowed: false, reasons: ["IDENTITY_NOT_VERIFIED", ...CLOSED] }], JSON.stringify(env));
     assert.equal(now.verified, false, "a test verification is worth nothing then");
+    assert.equal(await isTestParty(party!), false, JSON.stringify(env));
     assert.equal((await testMark(test))?.current, false, "and the mark stays");
   }
   process.env.SYNTHETIC_PARTICIPATION_ENABLED = "true";
@@ -145,7 +150,9 @@ async function run() {
   process.env.SYNTHETIC_PARTICIPATION_ENABLED = "false";
   assert.equal(await ask(), "TEST_ACCOUNT_NOT_SENT", "the switch does not matter for it");
   process.env.SYNTHETIC_PARTICIPATION_ENABLED = "true";
+  assert.equal(await isTestParty(party!), true);
   await endTestAccount("sa", first.id, "Done");
+  assert.equal(await isTestParty(party!), false, "it ends with the entry");
   assert.equal(await code(endTestAccount("sa", first.id, "Again")), "TEST_ACCOUNT_ENDED");
   assert.equal(await code(endTestAccount("sa", uuidv4(), "None")), "TEST_ACCOUNT_NOT_FOUND");
   assert.deepEqual([await ask(), reached, await isTestAccount(test), await isTestAccount(plain)], ["TEST_ACCOUNT_NOT_SENT", 0, true, false]);

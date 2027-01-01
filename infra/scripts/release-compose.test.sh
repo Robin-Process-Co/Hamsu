@@ -80,20 +80,36 @@ for entry in identity-service:SYNTHETIC_PARTICIPATION_ENABLED=true identity-serv
   done
 done
 refused "the fee-debt consumer on stage" "FEE_DEBT_SYNC_ENABLED is missing or holds" setting stage identity-service:FEE_DEBT_SYNC_ENABLED true
-for name in identity-service opportunity-service; do
+for name in identity-service opportunity-service competition-service contract-service; do
   refused "$name that does not know it is on stage" "$name: HAMSU_APP_ENV is not stage" setting stage "$name:HAMSU_APP_ENV"
+  refused "$name that takes stage for development" "$name: HAMSU_APP_ENV is not stage" setting stage "$name:HAMSU_APP_ENV" development
+  refused "$name that does not know it is in production" "$name: HAMSU_APP_ENV is not production" setting prod "$name:HAMSU_APP_ENV"
 done
+# The event consumers (TD-004): off, or the one approved value, and that on stage only.
+for name in opportunity-service competition-service; do
+  key="$name:EVENT_DEDUP_TTL_SECONDS"
+  pass "$name with the approved retention on stage" setting stage "$key" 604800
+  refused "$name with another retention on stage" "$name: EVENT_DEDUP_TTL_SECONDS is missing or holds" setting stage "$key" 600
+  refused "$name with the retention in production" "$name: EVENT_DEDUP_TTL_SECONDS is missing or holds" setting prod "$key" 604800
+  refused "$name without the setting" "$name: EVENT_DEDUP_TTL_SECONDS is missing or holds" setting stage "$key"
+done
+both() { python3 -c '
+import json, sys
+c = json.load(open(sys.argv[1]))["services"]; c["identity-service"]["environment"]["SYNTHETIC_PARTICIPATION_ENABLED"] = "true"
+c["competition-service"]["environment"]["EVENT_DEDUP_TTL_SECONDS"] = "604800"; print(json.dumps({"services": c}))' "$DIR/stage.json" | python3 infra/security/check-release-compose.py stage; }
+refused "a consumer while participation is open (TD-006)" "competition-service: EVENT_DEDUP_TTL_SECONDS is set while participation is open" both
 # Literals: a host variable changes none of them, and the development file holds them all off.
 for target in dev stage prod; do
   render "$target" >"$DIR/plain.json"
-  SYNTHETIC_PARTICIPATION_ENABLED=host FEE_DEBT_SYNC_ENABLED=host STAGE_OPPORTUNITY_REVIEW_ENABLED=host render "$target" >"$DIR/host.json"
+  SYNTHETIC_PARTICIPATION_ENABLED=host FEE_DEBT_SYNC_ENABLED=host STAGE_OPPORTUNITY_REVIEW_ENABLED=host EVENT_DEDUP_TTL_SECONDS=604800 render "$target" >"$DIR/host.json"
   pass "the host changes no switch on $target" python3 -c '
 import json, sys
 plain, host = ([json.load(open(path))["services"][name]["environment"][key] for name, key in
                 (("identity-service", "SYNTHETIC_PARTICIPATION_ENABLED"), ("identity-service", "FEE_DEBT_SYNC_ENABLED"),
-                 ("opportunity-service", "STAGE_OPPORTUNITY_REVIEW_ENABLED"), ("admin-panel", "STAGE_OPPORTUNITY_REVIEW_ENABLED"))] for path in sys.argv[1:3])
+                 ("opportunity-service", "STAGE_OPPORTUNITY_REVIEW_ENABLED"), ("admin-panel", "STAGE_OPPORTUNITY_REVIEW_ENABLED"),
+                 ("opportunity-service", "EVENT_DEDUP_TTL_SECONDS"), ("competition-service", "EVENT_DEDUP_TTL_SECONDS"))] for path in sys.argv[1:3])
 assert plain == host
-assert sys.argv[3] != "dev" or set(plain) == {"false"}' "$DIR/plain.json" "$DIR/host.json" "$target"
+assert sys.argv[3] != "dev" or set(plain) == {"false", ""}' "$DIR/plain.json" "$DIR/host.json" "$target"
 done
 # The pages of marketplace commands are built for stage only (D-299), whatever the host sets.
 for pair in "dev 0" "stage 1" "prod 0"; do

@@ -35,7 +35,14 @@ fail() { echo "marketplace_flyway: FAIL — $*" >&2; exit 1; }
 [[ -s "$PASSWORD_FILE" ]] || fail "database secret file missing"
 docker network inspect "$NETWORK" >/dev/null 2>&1 || fail "network $NETWORK not found"
 grep -qx "FROM ${FLYWAY_BASE}" "$FLYWAY_CONTEXT/Dockerfile" || fail "Flyway Dockerfile is not on the pinned base"
-docker build -q -t "$FLYWAY_IMAGE" "$FLYWAY_CONTEXT" >/dev/null || fail "cannot build $FLYWAY_IMAGE"
+# Built once per Dockerfile: a build asks Docker Hub for the base even when nothing changed, and this script
+# also runs while a release holds the financial services. Another Dockerfile builds anew, without the cache: a
+# cached layer would keep the old operating-system packages under the new label.
+recipe="$(sha256sum <"$FLYWAY_CONTEXT/Dockerfile" | cut -d' ' -f1)"
+built_from="$(docker image inspect --format '{{index .Config.Labels "hamsu.recipe"}}' "$FLYWAY_IMAGE" 2>/dev/null || true)"
+if [[ "$built_from" != "$recipe" ]]; then
+  docker build -q --no-cache --label "hamsu.recipe=$recipe" -t "$FLYWAY_IMAGE" "$FLYWAY_CONTEXT" >/dev/null || fail "cannot build $FLYWAY_IMAGE"
+fi
 [[ "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.base.name"}}' "$FLYWAY_IMAGE")" == "$FLYWAY_BASE" ]] \
   || fail "built Flyway image does not record the pinned base"
 

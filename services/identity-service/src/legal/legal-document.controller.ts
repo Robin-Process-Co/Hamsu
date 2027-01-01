@@ -1,6 +1,6 @@
 import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Req } from "@nestjs/common";
 import {
-  ApiBadRequestResponse, ApiBearerAuth, ApiConflictResponse, ApiHeader, ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiProperty,
+  ApiBadRequestResponse, ApiBearerAuth, ApiConflictResponse, ApiForbiddenResponse, ApiHeader, ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiProperty,
   ApiPropertyOptional, ApiTags,
 } from "@nestjs/swagger";
 import { IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateIf } from "class-validator";
@@ -11,6 +11,7 @@ import {
   LEGAL_DOCUMENT_KINDS, legalAcceptanceReport, legalDocumentText, legalDocuments, legalDocumentVersions, legalDraft, publishDraft, returnDraft, saveDraft,
   submitDraft, type LegalDocumentKind,
 } from "./legal-document";
+import { endTestRegistration } from "./legal-text";
 
 class KindDto {
   @ApiProperty({ enum: LEGAL_DOCUMENT_KINDS })
@@ -86,6 +87,14 @@ class ReturnDraftDto extends DraftStepDto {
   @IsString()
   @MinLength(1)
   @MaxLength(2000)
+  reason!: string;
+}
+
+class EndTestTextsDto {
+  @ApiProperty({ description: "Why registration on Test/Stage is ended; operators see it" })
+  @IsString()
+  @MaxLength(500)
+  @Matches(/\S/)
   reason!: string;
 }
 
@@ -194,9 +203,26 @@ export class LegalDocumentController {
       "everybody who wrote or submitted it, except the Super Admin while the approval mode of legal_text is one (D-352), DRAFT_CHANGED, DRAFT_NOT_SUBMITTED, VALID_FROM_PASSED, VALID_FROM_TOO_EARLY, PRIVACY_NOT_PUBLISHED (consent texts), TEST_LABEL_MISSING and TEST_TEXTS_CLOSED (test texts).",
   })
   @ApiOkResponse({ description: "{ draftId, revision, status, version, validFrom }" })
+  @ApiForbiddenResponse({ type: IdentityErrorBodyDto, description: "SUPER_ADMIN_ONLY for a test text; the refusals of the operator token" })
   @ApiConflictResponse({ type: IdentityErrorBodyDto })
   async publish(@Req() req: Request, @Body() body: PublishDraftDto) {
     const { operatorId, superAdmin } = await authorizeKeyedCommand(req.headers, "legal_text.publish", "sensitive");
     return publishDraft(operatorId, body, superAdmin);
+  }
+
+  @Post("end-test-texts")
+  @HttpCode(200)
+  @ApiOperation({
+    summary: "End registration on Test/Stage at once",
+    description:
+      "legal_text:publish. Every test text published so far stops counting (D-362): nobody registers there and no registration code is sent or sent again. Accounts stay. " +
+      "It opens again only when the Super Admin publishes both test texts anew. 409 TEST_TEXTS_CLOSED elsewhere.",
+  })
+  @ApiOkResponse({ description: "{ endedAt }" })
+  @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
+  @ApiConflictResponse({ type: IdentityErrorBodyDto })
+  async endTestTexts(@Req() req: Request, @Body() body: EndTestTextsDto) {
+    const { operatorId } = await authorizeKeyedCommand(req.headers, "legal_text.publish", "sensitive");
+    return endTestRegistration(operatorId, body.reason.trim());
   }
 }

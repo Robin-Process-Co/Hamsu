@@ -76,6 +76,9 @@ for (const code of ["DRAFT_CHANGED", "DRAFT_NOT_OPEN", "DRAFT_INCOMPLETE", "VALI
 assert.deepEqual(legal.LEGAL_KINDS.filter(legal.isConsentKind), ["identity_video", "passport", "company_documents"]);
 assert.deepEqual(legal.LEGAL_KINDS.filter(legal.isTestKind), ["test_terms", "test_privacy"]);
 assert.deepEqual(legal.parseText({ kind: "test_terms", version: "1", content: sections }), sections);
+assert.equal(legal.forceState({ ...entry, kind: "test_terms", current, ended: true }).label, "پایان‌یافته");
+assert.equal(legal.forceState({ ...entry, kind: "test_terms", current, ended: false }).tone, "wait");
+assert.equal(legal.parseList({ ...list, documents: [{ ...entry, ended: "yes" }] }), null);
 assert.equal(new Set(["terms", "passport", "test_terms"].map((kind) => legal.forceState({ ...entry, kind, current }).note)).size, 3);
 for (const kind of ["test_terms", "test_privacy"]) assert.match(legal.KIND_LABELS[kind], /آزمایشی/);
 assert.match(legal.legalError(null, 503), /چیزی عوض نشد/);

@@ -68,6 +68,7 @@ The ten destinations below are accepted navigation categories. Their IDs are doc
 
 - **Purpose:** Find invoices, pending payments, payment history and receipt-review status. Attach receipt submission to an eligible obligation, not a global unrestricted upload.
 - **Boundary:** No user payment approval, invented balance, wallet or online payment gateway in this baseline. Fee tier presentation is conditional on the authoritative Tiered model and valid data; omit it under Fixed. See [fees, invoices and payment](fees-invoices-payment.md), D-029 and [MVP §3.2](prd-mvp.md).
+- **Prepared pages:** `/finance/invoices` (unpaid and all) and `/finance/invoices/{id}` (receipts, details, history) exist only in a build made with the marketplace preview flag; an ordinary build answers 404. They have no menu entry while the services keep the invoice and receipt routes closed, so M07 stays deferred. A receipt is sent from its invoice only.
 
 ### Account and communication
 

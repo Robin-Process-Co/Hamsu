@@ -155,6 +155,56 @@ test("http: an account that identity does not allow as organizer is refused on c
   assert.equal((await call("/api/v1/opportunities/mine", { session: "org" })).status, 200);
 });
 
+test("http D-362: where only test accounts may act, create, edit, submit and cancel of another account are refused and change nothing; reads stay", async () => {
+  await fresh();
+  account("org");
+  account("listed");
+  accounts.get("listed")!.context.syntheticTest = true;
+  const create = (session: string) => call("/api/v1/opportunities", { method: "POST", session, key: randomUUID(), body: draftInput() });
+  const created = await create("org");
+  assert.equal(created.status, 201);
+  const id = created.body.opportunityId;
+  const before = await state(id);
+  const environment = process.env.HAMSU_APP_ENV;
+  try {
+    // Stage, an environment without a name and one with an unknown name: the same rule.
+    for (const name of ["stage", undefined, "Production", ""]) {
+      if (name === undefined) delete process.env.HAMSU_APP_ENV; else process.env.HAMSU_APP_ENV = name;
+      const opportunities = await count("opportunity");
+      // Allowed as organizer by identity, and still refused; so is anything but the exact boolean.
+      for (const stated of [undefined, false, "true", 1] as unknown[]) {
+        accounts.get("org")!.context.syntheticTest = stated as boolean | undefined;
+        const refused = {
+          create: await create("org"),
+          edit: await call(`/api/v1/opportunities/${id}`, { method: "PATCH", session: "org", key: randomUUID(), body: { title: "Changed" }, headers: { "if-match": "1" } }),
+          submit: await call(`/api/v1/opportunities/${id}/submit`, { method: "POST", session: "org", key: randomUUID(), headers: { "if-match": "1" } }),
+          cancel: await call(`/api/v1/opportunities/${id}/cancel`, { method: "POST", session: "org", key: randomUUID(), body: {} }),
+        };
+        for (const [command, res] of Object.entries(refused)) {
+          assert.deepEqual([res.status, res.body.code], [403, "SYNTHETIC_ACCOUNT_REQUIRED"], `${name} ${String(stated)} ${command}`);
+        }
+      }
+      assert.equal(await count("opportunity"), opportunities);
+      assert.equal(await state(id), before);
+      assert.equal((await call(`/api/v1/opportunities/${id}`, { session: "org" })).status, 200);
+      // A document's download link is a read: it is answered for what it is (here an unknown document), not refused by this rule.
+      assert.notEqual((await call(`/api/v1/opportunities/documents/${randomUUID()}/download`, { method: "POST", session: "org", key: randomUUID() })).body.code, "SYNTHETIC_ACCOUNT_REQUIRED");
+      // A listed account passes in each of these environments.
+      assert.equal((await create("listed")).status, 201, String(name));
+    }
+    // The listing ended: the next command is refused.
+    accounts.get("listed")!.context.syntheticTest = false;
+    assert.equal((await create("listed")).body.code, "SYNTHETIC_ACCOUNT_REQUIRED");
+    // Where the environment's own gates decide, this rule adds nothing.
+    for (const name of ["development", "production"]) {
+      process.env.HAMSU_APP_ENV = name;
+      assert.equal((await create("org")).status, 201, name);
+    }
+  } finally {
+    if (environment === undefined) delete process.env.HAMSU_APP_ENV; else process.env.HAMSU_APP_ENV = environment;
+  }
+});
+
 test("http internal: no token, a forged token, a wrong audience or a wrong client are refused", async () => {
   await fresh();
   account("org");

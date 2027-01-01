@@ -39,7 +39,7 @@ With any of these missing the affected path refuses to work; there is no fallbac
 
 The first publication uses the same workflow as every later one. Nothing is written to a database by hand.
 
-**Decision D-193** ends the need for a second person for the Super Admin. Once D-193 is released, the Super Admin carries out steps 4 to 6 alone and steps 2 and 3 fall away. Until then the steps below apply; with D-189 released, the Super Admin can be one of the two operators A and B.
+**Decision D-193** ends the need for a second person for the Super Admin. Where the release with D-193 runs, the Super Admin carries out steps 4 to 6 alone and steps 2 and 3 fall away. On an older release the steps below apply, and the Super Admin can be one of the two operators A and B.
 
 1. Agent1 deploys `config-service`, creates the configuration command client and delivers its secret (owner authorization required).
 2. The owner names the operators A and B, two different persons. One of them may be the Super Admin, who holds the four `config:*` keys without a grant once D-189 is released (`rbac.md` §12.1).
@@ -299,7 +299,7 @@ To be run on a deployment with real Admin operators, each a distinct person, aft
 
 | # | Check | Expected |
 |---|---|---|
-| 1 | Operator A (holding `config:manage`) drafts and submits a documented value; operator B (`config:approve`) approves; operator C or B (`config:publish`) publishes | A new version; its evidence names A as author, B as approver, the publisher from the token; `publication_auth` holds the client, subject, session and permission |
+| 1 | Operator A (holding `config:manage`) drafts and submits a documented value; operator B (`config:approve`) approves; operator C or B (`config:publish`) publishes. Or the Super Admin does all three alone (D-193) | A new version; its evidence names A as author, B as approver, the publisher from the token; `publication_auth` holds the client, subject, session and permission |
 | 2 | A tries to approve A's own draft; an editor tries to approve | Refused (D-154, D-160) |
 | 3 | A request to `config-service` with the service token and a forged `x-admin-operator-id` and no operator token | `401 OPERATOR_TOKEN_INVALID` |
 | 4 | A request with a valid operator token and an `x-admin-operator-id` naming another operator | `403 OPERATOR_MISMATCH` |
