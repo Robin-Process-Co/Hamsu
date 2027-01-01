@@ -75,6 +75,9 @@ export function resolveSmtpTransportConfig(): SmtpResolved {
   };
 }
 
+/** Whether a mail server is set at all. It says nothing about the server's answer. */
+export const mailConfigured = (): boolean => Boolean(resolveSmtpTransportConfig().host);
+
 /**
  * How long the mail server may stay silent. Someone waits for the answer, and a registration holds a
  * database connection meanwhile; without limits of its own the library waits for minutes.

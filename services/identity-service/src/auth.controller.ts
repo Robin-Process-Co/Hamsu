@@ -137,7 +137,7 @@ export class AuthController {
   @Post("recovery/password")
   @ApiOperation({
     summary: "Request password recovery",
-    description: "§7.2 single-use email link; always accepted to avoid enumeration.",
+    description: "§7.2 single-use email link. The answer comes before the link is made, and is the same with and without an account. 503 when nobody can get a link.",
   })
   @ApiOkResponse({ type: AcceptedResponseDto })
   passwordReset(@Body() body: PasswordRecoveryDto): Promise<AcceptedResponseDto> {

@@ -391,6 +391,7 @@ The retained baseline requirements are:
 - Single use.
 - Invalidation of earlier password-reset links when a replacement link is issued.
 - Sending intervals and limits consistent with Section 5.2.
+- One answer for every address, given before the link is made and sent. A link that could not be sent shows in no answer. Only what keeps everybody from a link is answered as unavailable.
 
 After link verification, the user shall set a password compliant with Section 4.2.
 
