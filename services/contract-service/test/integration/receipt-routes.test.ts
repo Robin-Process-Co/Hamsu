@@ -571,9 +571,9 @@ test("receipt routes: the Admin commands need both tokens of their own audience 
     const put = (code: string, json: object) => call(`${TEXTS}/${code}`, { method: "PUT", headers: realm.headers(undefined, SUPER), json });
     const codes: string[] = [];
     for (const [code, json] of [["no_such_reason", { fa: "x", en: null, expectedVersionNo: null }], ["payment_not_found", { fa: "", en: null, expectedVersionNo: null }],
-      ["payment_not_found", { fa: "x".repeat(501), en: null, expectedVersionNo: null }], ["payment_not_found", { fa: "x", en: null }],
+      ["payment_not_found", { fa: "x".repeat(501), en: null, expectedVersionNo: null }], ["payment_not_found", { fa: "x", en: "12\u202e34", expectedVersionNo: null }], ["payment_not_found", { fa: "x", en: null }],
       ["payment_not_found", { fa: "x", en: null, expectedVersionNo: 4 }]] as Array<[string, object]>) codes.push((await put(code, json)).body.code);
-    assert.deepEqual(codes, ["VALIDATION_FAILED", "REASON_TEXT_INVALID", "REASON_TEXT_INVALID", "VALIDATION_FAILED", "REASON_TEXT_CHANGED"]);
+    assert.deepEqual(codes, ["VALIDATION_FAILED", "REASON_TEXT_INVALID", "REASON_TEXT_INVALID", "REASON_TEXT_INVALID", "VALIDATION_FAILED", "REASON_TEXT_CHANGED"]);
     assert.equal((await query<{ n: string }>("SELECT count(*)::text AS n FROM receipt_rejection_reason_text_version"))[0].n, "0");
     // Invented test wording only.
     const entered = await put("payment_not_found", { fa: "  متن آزمایشی دلیل  ", en: null, expectedVersionNo: null });

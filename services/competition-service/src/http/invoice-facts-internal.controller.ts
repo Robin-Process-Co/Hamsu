@@ -47,7 +47,7 @@ export class InternalInvoiceFactsController {
     if (!found.rows[0]) throw notFound("Invoice not found");
     const row = found.rows[0];
     // The text that tells the payer where the fee is paid, while the invoice is open: { text, test } or null.
-    const account = row.status === "settled" || row.status === "voided" ? null : await shownFeeAccountText();
+    const account = row.status === "settled" || row.status === "voided" ? null : await shownFeeAccountText(row.synthetic_test);
     return { ...row, due_at: row.due_at ? row.due_at.toISOString() : null, fee_account_text: account };
   }
 }

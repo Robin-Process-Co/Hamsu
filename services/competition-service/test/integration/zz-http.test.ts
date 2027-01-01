@@ -655,6 +655,64 @@ test("http release cause D-281: Super Admin only through the finance command cli
   }
 });
 
+test("http fee account text: Super Admin only through the finance command client, the operator token is used once, and the refusals write nothing", async () => {
+  await start();
+  await resetDb();
+  const PATH = "/internal/finance/fee-account-text";
+  const realm = financeRealm();
+  const NAMES = ["ADMIN_OIDC_ISSUER", "ADMIN_PANEL_CLIENT_ID", "ADMIN_SIGNING_KEYS_FILE", "COMPETITION_FINANCE_COMMAND_AUDIENCE", "COMPETITION_FINANCE_COMMAND_CLIENT_ID", "HAMSU_APP_ENV"];
+  const saved = NAMES.map((name) => [name, process.env[name]] as const);
+  const SUPER = { realm_access: { roles: ["super_admin"] } };
+  // Invented test text only.
+  const body = { text: "TEST ONLY: no real account. Invented text.", testContent: true, expectedVersionNo: null as number | null };
+  const put = (headers: Record<string, string> | undefined, sent: unknown = body) => call(PATH, { method: "PUT", headers, body: sent, key: null });
+  try {
+    for (const name of NAMES.slice(3, 5)) delete process.env[name];
+    Object.assign(process.env, realm.environment);
+    process.env.HAMSU_APP_ENV = "stage";
+    assert.deepEqual([(await call(PATH, { headers: realm.headers(undefined, SUPER) })).status, (await put(realm.headers(undefined, SUPER))).status], [503, 503]);
+    process.env.COMPETITION_FINANCE_COMMAND_AUDIENCE = "hamsu-competition-finance-command";
+    process.env.COMPETITION_FINANCE_COMMAND_CLIENT_ID = "hamsu-admin-competition-finance-command";
+
+    assert.deepEqual([(await call(PATH)).status, (await put(undefined)).status], [401, 401]);
+    // A role stated in a header proves nothing.
+    assert.deepEqual([(await call(PATH, { headers: realm.headers("super_admin") })).body.code, (await put(realm.headers("super_admin"))).body.code], ["SUPER_ADMIN_ONLY", "SUPER_ADMIN_ONLY"]);
+    const empty = await call(PATH, { headers: realm.headers(undefined, SUPER) });
+    assert.deepEqual([empty.status, empty.body], [200, { inForce: null, versions: [], testContentOnly: true }]);
+
+    // An unknown field is refused by the pipe; the other faults by the service, each with its code, and nothing is written.
+    assert.equal((await put(realm.headers(undefined, SUPER), { ...body, enteredBy: "someone-else" })).status, 400);
+    const refusals: Array<[unknown, number, string]> = [
+      [{ ...body, text: "" }, 400, "FEE_ACCOUNT_TEXT_INVALID"], [{ ...body, text: "12\u202e34" }, 400, "FEE_ACCOUNT_TEXT_INVALID"],
+      [{ text: body.text, testContent: true }, 400, "VALIDATION_FAILED"], [{ ...body, testContent: false }, 409, "FEE_ACCOUNT_TEST_CONTENT_REQUIRED"],
+      [{ ...body, expectedVersionNo: 3 }, 409, "FEE_ACCOUNT_TEXT_CHANGED"],
+    ];
+    for (const [sent, status, code] of refusals) {
+      const refused = await put(realm.headers(undefined, SUPER), sent);
+      assert.deepEqual([refused.status, refused.body.code], [status, code], JSON.stringify(sent));
+    }
+    assert.equal(await count("fee_account_text_version"), 0);
+
+    const once = realm.headers(undefined, SUPER);
+    const entered = await put(once);
+    assert.deepEqual([entered.status, entered.body.versionNo, entered.body.text, entered.body.testContent, entered.body.enteredBy], [200, 1, body.text, true, "operator-7"]);
+    assert.equal((await put(once, { ...body, expectedVersionNo: 1 })).body.code, "OPERATOR_TOKEN_REPLAYED");
+    const read = await call(PATH, { headers: realm.headers(undefined, SUPER) });
+    assert.deepEqual([read.body.inForce.versionNo, read.body.versions.length, read.body.testContentOnly], [1, 1, true]);
+
+    // Under the name production test content is refused.
+    process.env.HAMSU_APP_ENV = "production";
+    const refused = await put(realm.headers(undefined, SUPER), { ...body, expectedVersionNo: 1 });
+    assert.deepEqual([refused.status, refused.body.code], [409, "FEE_ACCOUNT_TEST_CONTENT_REFUSED"]);
+    assert.equal((await call(PATH, { headers: realm.headers(undefined, SUPER) })).body.testContentOnly, false);
+    assert.equal(await count("fee_account_text_version"), 1);
+  } finally {
+    for (const [name, value] of saved) {
+      if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    }
+  }
+});
+
 test("http monitoring D-192: only competition:monitor reads, no participant data leaves, and the invalidation stays closed", async () => {
   await start();
   const id = await openCompetition();

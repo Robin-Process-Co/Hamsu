@@ -41,8 +41,8 @@ export async function shownReasonTexts(): Promise<Map<RejectionReason, ShownReas
 function textOf(value: unknown, name: string): string | null {
   if (value === null) return null;
   const text = typeof value === "string" ? value.replace(/\r\n/g, "\n").trim() : "";
-  if (text.length < 1 || text.length > 500 || /[\u0000-\u0009\u000b-\u001f\u007f]/.test(text)) {
-    throw badRequest("REASON_TEXT_INVALID", `${name} must be 1 to 500 characters without control characters, or null for the text of the page`, { field: name });
+  if (text.length < 1 || text.length > 500 || /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200b\u200d-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/.test(text)) {
+    throw badRequest("REASON_TEXT_INVALID", `${name} must be 1 to 500 characters without control or invisible formatting characters (ZWNJ allowed), or null for the text of the page`, { field: name });
   }
   return text;
 }

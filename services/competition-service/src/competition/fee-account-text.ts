@@ -1,4 +1,6 @@
+import { randomUUID } from "crypto";
 import { query, withTransaction, type Db } from "../infra/db";
+import { enqueueEvent } from "../infra/outbox";
 import { badRequest, conflict } from "../infra/errors";
 import { productionEnvironment, syntheticOnly } from "../infra/synthetic-only";
 import { dbClock, type ClockFn } from "./store";
@@ -35,14 +37,18 @@ export async function readFeeAccountTextVersions(limit = 50): Promise<{ inForce:
  * What a payer is shown: the text in force and whether it is a test. Null when no text is in
  * force. Where only test accounts may act a text that is not stored as test content is not shown
  * at all (it could only have come from another environment's data), and a shown one is a test.
+ * And a text is shown only on an invoice of its own kind: a test text on a test invoice, any other
+ * text on an invoice that is not a test. So data of a test environment restored elsewhere never
+ * puts a real account on a test invoice, nor a test text on a real one.
  */
-export async function shownFeeAccountText(db?: Db): Promise<{ text: string; test: boolean } | null> {
+export async function shownFeeAccountText(invoiceIsTest: boolean, db?: Db): Promise<{ text: string; test: boolean } | null> {
   const row = (await query<Row>(
     "SELECT version_no::text, body, test_content, entered_by, entered_at FROM fee_account_text_version ORDER BY version_no DESC LIMIT 1", [], db,
   ))[0];
   if (!row || row.body === null) return null;
   if (syntheticOnly() && !row.test_content) return null;
   if (productionEnvironment() && row.test_content) return null;
+  if (row.test_content !== invoiceIsTest) return null;
   return { text: row.body, test: row.test_content };
 }
 
@@ -60,9 +66,11 @@ export async function enterFeeAccountText(actorId: string, input: FeeAccountText
   let body: string | null = null;
   if (input.text !== null) {
     const text = typeof input.text === "string" ? input.text.replace(/\r\n/g, "\n").trim() : "";
-    // Line breaks are part of such a text; other control characters are not.
-    if (text.length < 1 || text.length > 2000 || /[\u0000-\u0009\u000b-\u001f\u007f]/.test(text)) {
-      throw badRequest("FEE_ACCOUNT_TEXT_INVALID", "text must be 1 to 2000 characters without control characters, or null to take the text away");
+    // Line breaks are part of such a text. Refused: other control characters, and the invisible characters that can
+    // reorder or hide what is read (bidirectional overrides and isolates, marks, zero-width characters, line and
+    // paragraph separators), because they can disguise an account number. ZWNJ stays: Persian needs it.
+    if (text.length < 1 || text.length > 2000 || /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200b\u200d-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/.test(text)) {
+      throw badRequest("FEE_ACCOUNT_TEXT_INVALID", "text must be 1 to 2000 characters without control or invisible formatting characters, or null to take the text away");
     }
     body = text;
   }
@@ -91,6 +99,14 @@ export async function enterFeeAccountText(actorId: string, input: FeeAccountText
        RETURNING version_no::text, body, test_content, entered_by, entered_at`,
       [body, input.testContent, actorId, clock.iso], db,
     ))[0];
+    // The record for the audit trail (D-199 item 3): who entered which version, and of which kind. The text itself
+    // stays in this service's table and is not part of the event.
+    await enqueueEvent(db, {
+      eventType: "fee.account_text_changed",
+      aggregateId: randomUUID(),
+      actorId,
+      payload: { version_no: Number(row.version_no), previous_version_no: current, has_text: body !== null, test_content: row.test_content, entered_at: clock.iso },
+    });
     return versionOf(row);
   });
 }

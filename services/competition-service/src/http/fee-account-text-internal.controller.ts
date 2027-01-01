@@ -8,7 +8,7 @@ import { syntheticOnly } from "../infra/synthetic-only";
 type HeaderBag = Record<string, string | string[] | undefined>;
 
 export class EnterFeeAccountTextDto {
-  @ApiProperty({ type: String, nullable: true, description: "1 to 2000 characters, line breaks allowed; null takes the text away." })
+  @ApiProperty({ type: String, nullable: true, description: "1 to 2000 characters, line breaks allowed, no control or invisible formatting characters (ZWNJ allowed); null takes the text away." })
   @Allow()
   text!: unknown;
 
