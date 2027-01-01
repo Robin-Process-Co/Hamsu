@@ -17,8 +17,6 @@ export type ShownReasonText = { fa: string | null; en: string | null };
 
 type Row = { version_no: string; reason_code: RejectionReason; text_fa: string | null; text_en: string | null; entered_by: string; entered_at: Date };
 const COLUMNS = "version_no::text, reason_code, text_fa, text_en, entered_by, entered_at";
-/** Sent once for every entered version, in the shape of `fee.account_text_changed` of competition-service. */
-export const REASON_TEXT_CHANGED = "contract.rejection_reason_text_changed";
 const digest = (text: string | null) => (text === null ? null : createHash("sha256").update(text, "utf8").digest("hex"));
 
 const versionOf = (r: Row): ReasonTextVersion => ({
@@ -95,7 +93,8 @@ export async function enterReasonText(actorId: string, code: unknown, input: Rea
     // in this table. It waits in the outbox of this service, which is sent only while the payment publisher is on, and
     // no service reads it yet: it is not the audit record of D-199 item 3.
     await enqueueEvent(db, {
-      eventType: REASON_TEXT_CHANGED,
+      // Written here as a literal: the test of the broker bindings reads the type at the place of emission.
+      eventType: "contract.rejection_reason_text_changed",
       aggregateId: randomUUID(),
       actorId,
       payload: {
