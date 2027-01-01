@@ -54,6 +54,9 @@ services:
     environment:
       NODE_ENV: production
       HAMSU_APP_ENV: stage
+      # The copy of identity's party restrictions: its own queue and its own comparison (D-229, runbook 3.4). It opens
+      # before PARTY_RESTRICTION_EVENTS_ENABLED of identity-service, because this consumer declares the queue.
+      PARTY_RESTRICTION_SYNC_ENABLED: "true"
   contract-service:
     environment:
       NODE_ENV: production
