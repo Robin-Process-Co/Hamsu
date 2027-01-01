@@ -52,6 +52,15 @@ function paths(name: AdminIconId) {
   if (name === "test") {
     return <path {...common} d="M7.5 3h5M8.5 3v5.2L4.4 15.3A1.2 1.2 0 0 0 5.4 17h9.2a1.2 1.2 0 0 0 1-1.7L11.5 8.2V3M6.7 12.5h6.6" />;
   }
+  if (name === "evidence") {
+    return (
+      <>
+        <rect {...common} x="4.5" y="2.5" width="11" height="15" rx="1.2" />
+        <circle {...common} cx="10" cy="8" r="2.8" />
+        <path {...common} d="M7.2 8h5.6M7.5 14h5" />
+      </>
+    );
+  }
   if (name === "settings") {
     return (
       <>

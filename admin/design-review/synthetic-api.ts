@@ -27,6 +27,8 @@ const PERMISSIONS = [
   "audit:view",
   "system_monitoring:view",
   "legal_text:view",
+  "kyc:evidence_policy:prepare",
+  "kyc:evidence_policy:approve",
 ];
 
 /** Requests about a person's own data: invented, one in each state. */
@@ -48,6 +50,25 @@ const TEST_ACCOUNTS = [
     endedBy: TEST_ACCOUNT.addedBy, endedAt: at(-300), endReason: "پایان آزمون ساختگی." },
   { ...TEST_ACCOUNT, id: "00000000-0000-4000-8000-0000000009e4", userAccountId: "00000000-0000-4000-8000-000000000105", reason: "شرکت‌کنندهٔ ساختگی.", current: false, addedAt: at(-500), endsAt: at(-476) },
 ];
+/** The evidence policy for foreign parties: invented rules, one version in each state. */
+const EVIDENCE_RULE = { jurisdiction: "", issuingAuthority: "", characters: "letters_digits", canEstablishParty: true };
+const EVIDENCE_RULES = [
+  { ...EVIDENCE_RULE, partyType: "natural_person", scheme: "passport", issuingCountry: "DE", minLength: 9, maxLength: 9 },
+  { ...EVIDENCE_RULE, partyType: "natural_person", scheme: "residence_identifier", issuingCountry: "IR", issuingAuthority: "SYNTHETIC_OFFICE", characters: "digits", minLength: 8, maxLength: 12 },
+  { ...EVIDENCE_RULE, partyType: "legal_entity", scheme: "company_registration", issuingCountry: "DE", jurisdiction: "DE-BY", issuingAuthority: "SYNTHETIC_REGISTRY", minLength: 4, maxLength: 20 },
+  { ...EVIDENCE_RULE, partyType: "legal_entity", scheme: "lei", issuingCountry: "", minLength: 20, maxLength: 20, canEstablishParty: false },
+];
+const EVIDENCE_VERSION = {
+  isAuthor: true, preparedBy: "00000000-0000-4000-8000-0000000000a1", approvedBy: null, approvalReference: null, soleApproval: null, effectiveFrom: null, effectiveUntil: null, retiredBy: null, retireReason: null,
+};
+const EVIDENCE_APPROVAL = { approvedBy: EVIDENCE_VERSION.preparedBy, approvalReference: "مرجع ساختگی", soleApproval: true };
+const EVIDENCE_VERSIONS = [
+  { ...EVIDENCE_VERSION, version: 3, status: "draft", ruleCount: 4, preparedAt: at(-3), changeNote: "افزودن شناسهٔ جهانی شرکت، نمونهٔ ساختگی." },
+  { ...EVIDENCE_VERSION, ...EVIDENCE_APPROVAL, version: 2, status: "approved", ruleCount: 3, preparedAt: at(-200), changeNote: "افزودن مدرک اقامت، نمونهٔ ساختگی.", effectiveFrom: at(-190) },
+  { ...EVIDENCE_VERSION, ...EVIDENCE_APPROVAL, version: 1, status: "retired", ruleCount: 1, preparedAt: at(-700), changeNote: "نخستین نسخهٔ ساختگی.", effectiveFrom: at(-690), effectiveUntil: at(-190),
+    retiredBy: EVIDENCE_VERSION.preparedBy, retireReason: "Replaced by version 2" },
+];
+const EVIDENCE_RIGHTS = { mayPrepare: true, mayApprove: true, approvesAlone: true };
 const CATEGORY_REQUESTS = [
   { id: "00000000-0000-4000-8000-0000000009c1", reference: "CC-SYNTHETIC1", status: "received", currentCategory: "iranian_individual", targetCategory: "non_iranian_individual", createdAt: at(-50) },
   { id: "00000000-0000-4000-8000-0000000009c2", reference: "CC-SYNTHETIC2", status: "in_review", currentCategory: "non_iranian_individual", targetCategory: "iranian_individual", createdAt: at(-26) },
@@ -625,6 +646,11 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
     return found ? [200, found] : [404, { code: "PRIVACY_REQUEST_NOT_FOUND" }];
   }],
   ["GET", /^identity\/test-accounts$/, () => [200, { open: true, maxDays: 30, entries: TEST_ACCOUNTS }]],
+  ["GET", /^identity\/evidence-policies$/, () => [200, { ...EVIDENCE_RIGHTS, newest: 3, inForce: 2, versions: EVIDENCE_VERSIONS }]],
+  ["GET", /^identity\/evidence-policies\/(\d+)$/, (m) => {
+    const found = EVIDENCE_VERSIONS.find((entry) => String(entry.version) === m[1]);
+    return found ? [200, { ...EVIDENCE_RIGHTS, ...found, rules: EVIDENCE_RULES.slice(0, found.ruleCount) }] : [404, { code: "EVIDENCE_POLICY_NOT_FOUND" }];
+  }],
   ["GET", /^category-corrections$/, (_m, req) => {
     const requests = CATEGORY_REQUESTS.filter((entry) => (entry.status === "approved") === (req.query.state === "closed"));
     return [200, { total: requests.length, requests }];

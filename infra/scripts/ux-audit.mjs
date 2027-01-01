@@ -1681,6 +1681,159 @@ const adminCategory = (stop) => async (page) => {
   const wanted = refusal ? ["decline", { answer: TYPED }] : ["approve", { answer: TYPED, evidenceCheck: TYPED }];
   check(JSON.stringify(sent) === JSON.stringify([["take", {}], wanted]), `each step sent once, got ${JSON.stringify(sent)}`);
 };
+const EVIDENCE_PAGE = "/identity/evidence-policies";
+/** The evidence policy for foreign persons and companies (D-318, D-356): a small server in memory, every answer SIMULATED. */
+const evidencePolicy = (stop) => async (page) => {
+  const endSessionWith = await endsWithCommand(page);
+  const sent = [];
+  const operator = "00000000-0000-4000-8000-0000000000a1";
+  const passport = { partyType: "natural_person", scheme: "passport", issuingCountry: "DE", jurisdiction: "", issuingAuthority: "", characters: "letters_digits", minLength: 9, maxLength: 9, canEstablishParty: true };
+  const registration = { partyType: "legal_entity", scheme: "company_registration", issuingCountry: "DE", jurisdiction: "DE", issuingAuthority: "SYNTHETIC_REGISTRY", characters: "letters_digits", minLength: 4, maxLength: 20, canEstablishParty: true };
+  const written = (version, more) => ({
+    version, status: "draft", isAuthor: true, preparedBy: operator, preparedAt: at(-30), changeNote: "شرح ساختگی این نسخه.", approvedBy: null, approvalReference: null, soleApproval: null,
+    effectiveFrom: null, effectiveUntil: null, retiredBy: null, retireReason: null, rules: [passport, registration], ...more,
+  });
+  const inForce = { status: "approved", approvedBy: operator, approvalReference: "مرجع ساختگی", soleApproval: true, effectiveFrom: at(-20) };
+  const onVersion = ["draft", "question", "approved", "second", "behind", "retired", "moved", "signed-out"].includes(stop);
+  let versions = stop === "empty" || stop === "first" ? [] : [written(1, inForce)];
+  if (onVersion && stop !== "retired") versions = [written(2), ...versions];
+  if (stop === "behind") versions = [written(3), ...versions];
+  const rights = { mayPrepare: true, mayApprove: true, approvesAlone: stop !== "second" };
+  const head = ({ rules, ...entry }) => ({ ...entry, ruleCount: rules.length });
+  await page.route(/\/api\/identity\/evidence-policies(\/|$)/, (r) => {
+    const name = new URL(r.request().url()).pathname.split("/evidence-policies/")[1];
+    if (r.request().method() === "GET") {
+      if (name === undefined) return r.fulfill({ json: { ...rights, newest: versions[0]?.version ?? 0, inForce: versions.find((entry) => entry.status === "approved")?.version ?? null, versions: versions.map(head) } });
+      const found = versions.find((entry) => String(entry.version) === name);
+      return found ? r.fulfill({ json: { ...rights, ...head(found), rules: found.rules } }) : r.fulfill({ status: 404, json: { code: "EVIDENCE_POLICY_NOT_FOUND" } });
+    }
+    const body = r.request().postDataJSON();
+    sent.push([name, body]);
+    if (stop.endsWith("signed-out")) return endSessionWith(r);
+    if (stop === "unknown") return r.fulfill({ status: 504, json: { code: "COMMAND_OUTCOME_UNKNOWN" } });
+    if ((stop === "overtaken" && sent.length === 1) || stop === "moved") {
+      versions = [written((versions[0]?.version ?? 0) + 1, { isAuthor: false }), ...versions];
+      return r.fulfill({ status: 409, json: { code: "EVIDENCE_POLICY_CHANGED" } });
+    }
+    const end = (why) => (entry) => (entry.status === "approved" ? { ...entry, status: "retired", effectiveUntil: at(0), retiredBy: operator, retireReason: why } : entry);
+    if (name === "prepare") versions = [written(body.basedOn + 1, { rules: body.rules, changeNote: body.changeNote, preparedAt: at(0) }), ...versions];
+    else if (name === "retire") versions = versions.map(end(body.reason));
+    else versions = versions.map(end(`Replaced by version ${body.version}`)).map((entry) => (entry.version === body.version ? { ...entry, ...inForce, approvalReference: body.approvalReference, effectiveFrom: at(0) } : entry));
+    return r.fulfill({ json: { version: versions[0].version, status: versions[0].status } });
+  });
+  const main = page.locator("main");
+  const button = (name) => main.getByRole("button", { name, exact: true });
+  const asked = (text) => page.waitForFunction((words) => document.activeElement?.tagName === "P" && document.activeElement.textContent.includes(words), text);
+  const sentOnly = (...wanted) => check(JSON.stringify(sent) === JSON.stringify(wanted), `exactly these commands, got ${JSON.stringify(sent)}`);
+  const typed = main.locator("textarea:visible");
+
+  if (onVersion) {
+    const retire = stop === "retired";
+    await admin(`${EVIDENCE_PAGE}/${retire ? 1 : 2}`)(page);
+    const state = (name) => main.locator(`[data-evidence-state="${name}"]`).waitFor();
+    await state(retire ? "in-force" : stop === "behind" ? "overtaken" : "draft");
+    if (stop === "second" || stop === "behind") {
+      await main.getByText(stop === "second" ? /تأیید آن با شخص دیگری است/ : /این نسخه دیگر تأیید نمی‌شود/).waitFor();
+      check((await typed.count()) === 0, "no form for a decision that is not open to this operator");
+      return;
+    }
+    await button(retire ? "پایان دادن به این نسخه" : "تأیید این نسخه").click();
+    await main.getByText(retire ? "دلیل را بنویسید." : "مرجع تأیید را بنویسید.").waitFor();
+    if (stop === "draft") return;
+    await typed.fill(TYPED);
+    await button(retire ? "پایان دادن به این نسخه" : "تأیید این نسخه").click();
+    await asked(retire ? "اجرای این نسخه پایان یابد؟" : "این نسخه تأیید و اجرا شود؟");
+    check(sent.length === 0, "nothing sent before the question");
+    if (stop === "question") return;
+    await button(retire ? "پایان داده شود" : "تأیید و اجرا شود").dblclick();
+    if (stop === "signed-out") return heldWithoutRecords(page, typed);
+    await main.getByText(stop === "moved" ? /نسخهٔ دیگری تهیه شده است و چیزی ثبت نشد/ : retire ? "اجرای این نسخه پایان یافت." : "نسخه تأیید شد و اکنون در حال اجراست.").waitFor();
+    await state(retire ? "ended" : stop === "moved" ? "overtaken" : "in-force");
+    return sentOnly(retire ? ["retire", { version: 1, reason: TYPED }] : ["approve", { version: 2, approvalReference: TYPED }]);
+  }
+
+  if (stop === "empty") {
+    await admin(EVIDENCE_PAGE)(page);
+    await main.getByText("هنوز نسخه‌ای تهیه نشده است.").waitFor();
+    return main.locator('[data-in-force="none"]').waitFor();
+  }
+  await admin(`${EVIDENCE_PAGE}?tab=prepare`)(page);
+  const draft = main.locator("[data-evidence-draft]");
+  await draft.waitFor();
+  check((await button("ثبت نسخه").count()) === 1, "the draft can be sent");
+  if (stop === "first") {
+    await button("ثبت نسخه").click();
+    await main.getByText("نسخه دست‌کم یک قاعده می‌خواهد.").waitFor();
+  }
+  await button("افزودن قاعده").click();
+  const form = main.locator("[data-evidence-rule]");
+  await form.getByRole("heading", { name: "قاعدهٔ تازه" }).waitFor();
+  check(await button("ثبت نسخه").isDisabled(), "a version is not sent beside an open rule");
+  await button("گذاشتن در پیش‌نویس").click();
+  await form.getByText("کشور صادرکننده را انتخاب کنید.").waitFor();
+  const party = form.locator("select").nth(0);
+  await party.selectOption("legal_entity");
+  await form.locator("select").nth(2).selectOption("FR");
+  const [jurisdiction, authority, least, most] = [0, 1, 2, 3].map((n) => form.locator('input:not([type="checkbox"])').nth(n));
+  await jurisdiction.fill("DE");
+  await authority.fill("synthetic_registry");
+  await form.locator("select").nth(3).selectOption("digits");
+  await least.fill("۹");
+  await most.fill("۸");
+  await button("گذاشتن در پیش‌نویس").click();
+  await form.getByText(/با کد همین کشور شروع شود/).waitFor();
+  await form.getByText("از کمترین طول کوچک‌تر است.").waitFor();
+  if (stop === "rule") return;
+  await jurisdiction.fill("fr");
+  await most.fill("۹");
+  await button("گذاشتن در پیش‌نویس").click();
+  await form.waitFor({ state: "detached" });
+  const added = { ...registration, issuingCountry: "FR", jurisdiction: "FR", characters: "digits", minLength: 9, maxLength: 9, canEstablishParty: false };
+  let rules = stop === "first" ? [added] : [added, passport, registration];
+  if (stop !== "first") {
+    await asked("اکنون ۳ قاعده دارد");
+    await button("حذف گذرنامه، آلمان").click();
+    await asked("اکنون ۲ قاعده دارد");
+    rules = [added, registration];
+  }
+  await button("ثبت نسخه").click();
+  await main.getByText("بنویسید این نسخه چه چیزی را و چرا عوض می‌کند.").waitFor();
+  await typed.fill(TYPED);
+  await button("ثبت نسخه").click();
+  await asked(stop === "first" ? "نسخهٔ ۱ با ۱ قاعده ثبت شود؟" : "نسخهٔ ۲ با ۲ قاعده ثبت شود؟");
+  check(sent.length === 0, "nothing sent before the question");
+  if (stop === "prepare") return;
+  await button("نسخه ثبت شود").dblclick();
+  const first = ["prepare", { basedOn: stop === "first" ? 0 : 1, rules, changeNote: TYPED }];
+  if (stop === "prepare-signed-out") return heldWithoutRecords(page, typed);
+  if (stop === "unknown") {
+    await page.getByText(/نتیجه.* مشخص نیست/).first().waitFor();
+    check((await typed.inputValue()) === TYPED, "the typed text kept");
+    return sentOnly(first);
+  }
+  if (stop === "overtaken") {
+    // Somebody else's version is never passed over silently: sending waits for a choice.
+    await main.getByText(/تغییرهای آن در پیش‌نویس شما نیست/).waitFor();
+    check((await typed.inputValue()) === TYPED && (await button("ثبت نسخه").isDisabled()), "the draft kept, and not sent again by itself");
+    sentOnly(first);
+    await button("ادامه با پیش‌نویس خودم").click();
+    await button("ثبت نسخه").click();
+    await asked("نسخهٔ ۳ با ۲ قاعده ثبت شود؟");
+    return sentOnly(first);
+  }
+  await main.getByText(/به‌صورت پیش‌نویس ثبت شد/).waitFor();
+  await main.locator("table:visible").getByText("پیش‌نویس", { exact: true }).waitFor();
+  check(!page.url().includes("tab=prepare"), "the list is open again");
+  sentOnly(first);
+};
+const evidenceNotAllowed = async (page) => {
+  let reads = 0;
+  await page.route(/\/api\/identity\/evidence-policies/, (r) => { reads += 1; return r.fulfill({ status: 403, json: { code: "FORBIDDEN" } }); });
+  await page.route("**/api/auth/me", async (r) => { const me = await (await r.fetch()).json(); return r.fulfill({ json: { ...me, permissions: me.permissions.filter((key) => !key.startsWith("kyc:evidence_policy:")) } }); });
+  await admin(EVIDENCE_PAGE)(page);
+  await page.locator("main").getByText("مجوز دیدن این بخش برای حساب شما ثبت نشده است.").first().waitFor();
+  check(reads === 0 && (await page.locator(RECORDS).count()) === 0, "no list and no request for it");
+};
 const TEST_PAGE = "/identity/test-accounts";
 const TEST_ENTRY = "00000000-0000-4000-8000-0000000009e9";
 /** The list of test accounts (D-362): a small server in memory, every answer SIMULATED. */
@@ -3995,6 +4148,11 @@ const SURFACES = {
     ["category-list-closed", async (page) => { await admin(`${CATEGORY_PAGE}?tab=closed`)(page); await page.locator("main table").waitFor(); }, DEEP_WIDTHS],
     ["category-received", adminCategory("received")], ["category-question", adminCategory("question")],
     ...["approved", "declined", "changed", "moved", "iranian", "unknown", "signed-out"].map((stop) => [`category-${stop}`, adminCategory(stop), DEEP_WIDTHS]),
+    ["evidence-versions", async (page) => { await admin(EVIDENCE_PAGE)(page); await page.locator("main table:visible").waitFor(); }],
+    ["evidence-version", async (page) => { await admin(`${EVIDENCE_PAGE}/3`)(page); await page.locator('main [data-evidence-state="draft"]').waitFor(); await page.locator("main table").waitFor(); }],
+    ["evidence-prepare", evidencePolicy("prepare")], ["evidence-rule", evidencePolicy("rule")],
+    ...["empty", "first", "prepared", "overtaken", "unknown", "prepare-signed-out", "draft", "question", "approved", "second", "behind", "retired", "moved", "signed-out"].map((stop) => [`evidence-${stop}`, evidencePolicy(stop), DEEP_WIDTHS]),
+    ["evidence-not-allowed", evidenceNotAllowed, DEEP_WIDTHS],
     ["test-accounts", async (page) => { await admin(TEST_PAGE)(page); await page.locator("main table").first().waitFor(); }],
     ["test-accounts-ended", async (page) => { await admin(`${TEST_PAGE}?tab=ended`)(page); await page.locator("main table:visible").waitFor(); }, DEEP_WIDTHS],
     ["test-account-add", testAccounts("add")], ["test-account-listed", testAccounts("listed")],
