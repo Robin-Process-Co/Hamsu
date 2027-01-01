@@ -5459,3 +5459,17 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   3. They go through the existing central authorization and registry (D-189 item 3). No service gets a role bypass.
   4. No existing export control is loosened, D-192 item 3 included.
 - **Effect:** Approved, not yet implemented. Extends D-357. Creates no financial activation.
+
+### D-362 — Synthetic end-to-end transaction on the Iranian Test/Stage server
+
+- **Date:** 2027-01-01
+- **Status:** Confirmed
+- **Approver:** Product owner (answer to the coordinator's four questions of 2027-01-01, all four approved)
+- **Scope:** the Iranian Test/Stage server only, synthetic data and listed test accounts only. No real user, money, obligation or provider call. Nothing here applies to any other environment.
+- **Decision:**
+  1. `opportunity:approve` and `opportunity:reject` are released for the Super Admin. D-018 stands, and multi-factor authentication and audit stay. This releases, on this server, the closure recorded under D-191; D-345 already removed the linkage of an operator to a person as a software requirement.
+  2. A listed synthetic account may receive a verification marked as a test, through the Super Admin review, with no provider call. It is shown as a test everywhere and is worth nothing once the switch is off. This is an exception to the rule that verification is never simulated as successful, for this server only.
+  3. Terms of use and privacy texts clearly labelled as test texts may be published there. They approve no real text (D-354) and authorize no processing of real personal data.
+  4. Synthetic invoices and a synthetic payment through settlement are allowed there. This is the activation approval of D-213 for this server and this purpose only, and widens D-299 accordingly.
+- **Not covered:** live SMS or e-mail, any provider call, notification switches, Production and commercial activation.
+- **Effect:** Approved, not yet implemented or switched on.
