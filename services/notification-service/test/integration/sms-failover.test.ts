@@ -35,7 +35,9 @@ function fake(name: string, result: SendResult, report: DeliveryReport["state"] 
 }
 
 const settings = () => query(`TRUNCATE sms_access_code_send;
-  UPDATE sms_provider SET enabled = FALSE, is_default = (provider_key = 'magfa'), sender = NULL, row_version = 1;
+  -- One default at a time: the unique index is checked row by row.
+  UPDATE sms_provider SET enabled = FALSE, is_default = FALSE, sender = NULL, row_version = 1;
+  UPDATE sms_provider SET is_default = TRUE WHERE provider_key = 'magfa';
   UPDATE sms_failover SET enabled = FALSE, row_version = 1`);
 
 /** One routed contact and one open alert, whose SMS waits to be sent. */
